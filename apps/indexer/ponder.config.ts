@@ -26,11 +26,12 @@ const chainId = resolved.id
 const configured = urls(isTestnet ? process.env.BASE_SEPOLIA_RPC_URL : process.env.BASE_RPC_URL)
 const endpoints = configured.length ? configured : [resolved.rpcUrls.default.http[0]!]
 const rpc = endpoints.length === 1 ? endpoints[0]! : fallback(endpoints.map((u) => http(u)), { rank: false })
-// How often the chain head is asked for. Blocks come every two seconds; asking twice a second puts a block in the index
-// (and on the site, through /live) about half a second after it is produced instead of up to two. Each poll is one
-// eth_getBlockByNumber; a new block adds at most one eth_getLogs (skipped when its bloom matches nothing of ours), so
-// this costs ~2–3 RPC requests a second at steady state, about one more than polling every 2 s (which fetches the
-// skipped block by number anyway).
+// How often the chain head is asked for. Base and Base Sepolia produce a block every 200 ms (measured 2026-12-02),
+// and every block is fetched on its own (one eth_getBlockByNumber, plus an eth_getLogs when its bloom matches something
+// of ours): five or more requests a second, around the clock. The RPC must answer faster than a block comes, or the
+// index falls further behind the head the longer it runs: the free public endpoint reached from far away does not
+// (it lost about 0.3 blocks a second from a home connection); a dedicated endpoint near the server does. Watch
+// /lag after any change of RPC or host.
 const pollingInterval = Math.max(500, Number(process.env.POLL_MS ?? 500))
 
 const found = getLaunchpadDeployment(chainId)

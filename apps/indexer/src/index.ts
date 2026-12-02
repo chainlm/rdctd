@@ -745,6 +745,7 @@ ponder.on('LaunchHook:Trade', async ({ event, context }) => {
     isBuy,
     swapLogIndex: swap.logIndex,
     shieldRouter: d.shieldRouter,
+    forwarders: [d.launchBuyAdapter],
     ignore: [d.hook, d.escrow, DEAD],
     fallback: event.transaction.from,
   })

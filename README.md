@@ -22,11 +22,10 @@ packages/sdk/    @rdctd/sdk: ABI'ler, deployment'lar, yardımcılar, şifreli ka
 apps/indexer/    Ponder + API
 apps/keeper/     açılış fiyatı güncelleyici
 apps/monitor/    yönetici olay izleme
+apps/web/        site (Next.js)
 deploy/          sunucu düzeni (henüz Base'e uyarlanmadı)
 scripts/         deploy, doğrulama, logo sabitleme
 ```
-
-`apps/web` henüz yok.
 
 ## Geliştirme
 
@@ -55,31 +54,62 @@ SDK (kontratlar derlendikten sonra ABI'leri yeniden üretir, sonra test eder):
 pnpm abis && pnpm --filter @rdctd/sdk test
 ```
 
-## Deploy
+## Yerel oyun alanı
+
+Gerçek bir deploy ya da test ETH'i olmadan siteyi ve indexer'ı denemek için: Base Sepolia'nın yerel bir çatalı,
+üzerinde launchpad ve birkaç örnek token.
+
+```bash
+bash scripts/dev-fork.sh
+```
+
+Betik bitince indexer'ı ve siteyi başlatacak komutları yazar. Kapatmak ve çatalın adreslerini geri almak için:
+
+```bash
+bash scripts/dev-fork.sh stop
+```
+
+## Test ağına çıkış (Base Sepolia)
 
 Ortam değişkenlerinin adları: [.env.example](.env.example). Gerçek değerler yalnızca `.env` dosyasında durur ve
 depoya girmez.
 
-Base Sepolia, önce deneme (hiçbir şey gönderilmez), sonra gerçek:
+1. **Cüzdanlar.** `.env` içinde iki cüzdan olur: sahip (deploy eder, factory'nin sahibi ve protokol gelir adresi) ve
+   keeper (yalnızca açılış fiyatını güncelleyebilir). İkisine de Base Sepolia ETH'i gönderilir.
+2. **Deneme.** Hiçbir şey göndermeden bütün deploy'u simüle eder ve maliyeti yazar:
 
 ```bash
 DRY_RUN=1 bash scripts/deploy-launchpad.sh
 ```
 
+3. **Deploy.** Kontratları kurar, ilk token'ı launch eder, adresleri `contracts/deployments/launchpad/84532.json`
+   dosyasına yazar ve SDK'yı yeniden üretir:
+
 ```bash
 bash scripts/deploy-launchpad.sh
 ```
+
+4. **Kaynak kodunu yayımla** (zincir gezgininde doğrulama):
+
+```bash
+bash scripts/verify-launchpad.sh 84532
+```
+
+5. **Adresleri commit et:** `contracts/deployments/launchpad/84532.json` ve `packages/sdk/src/generated/`.
+6. **Servisler.** Bir sunucuda `deploy/.env.example` dosyasını `deploy/.env` olarak doldur, sonra:
+
+```bash
+INDEXING_ID=$(bash scripts/indexing-id.sh) docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+```
+
+   API'yi (42069) TLS'li bir ters vekilin arkasına koy.
+7. **Site.** `apps/web` Vercel'e deploy edilir; `apps/web/.env.example` içindeki değişkenler (en azından
+   `NEXT_PUBLIC_INDEXER_URL`) Vercel'de tanımlanır.
 
 Base ana ağı ham özel anahtar kabul etmez; keystore ya da donanım cüzdanı ister:
 
 ```bash
 SIGNER_ARGS="--account <keystore adı>" CONFIRM_CHAIN_ID=8453 bash scripts/deploy-launchpad.sh base
-```
-
-Kaynak kodunu zincir gezgininde yayımlamak:
-
-```bash
-bash scripts/verify-launchpad.sh 84532
 ```
 
 ## Lisans

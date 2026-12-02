@@ -2,9 +2,9 @@
 // database ready for the process the container runs, then prints that process's ponder arguments on stdout (one line)
 // for the shell to exec, so ponder itself receives the container's signals. Everything else goes to stderr.
 //
-// ROLE=indexer (default): one indexer slot, SLOT=blue|green (deploy/coolify/README.md). Its schema is
+// ROLE=indexer (default): one indexer slot, SLOT=blue|green (deploy/docker-compose.yml). Its schema is
 //   rdctd_<slot>_<indexing id> (INDEXING_ID, the hash of everything that shapes the index: .github/workflows/
-//   images.yml). The same slot with the same indexing id resumes its own schema after a restart (Ponder's crash
+//   the image build). The same slot with the same indexing id resumes its own schema after a restart (Ponder's crash
 //   recovery); a new indexing id indexes from the start block into a new schema while the live one keeps serving.
 //   It runs `ponder start --views-schema rdctd_live`: once caught up, Ponder points the views of rdctd_live at this
 //   schema in one transaction, and the public API follows. INDEXER_ON=0 idles the slot (prints "idle"): a stopped slot
@@ -19,7 +19,7 @@
 // Both roles first claim the database for their chain (rdctd_meta.network, one row): a database holds one chain's
 // data only. The first process to start writes its chain id; a process set to another chain stops before touching
 // anything (exit 1, the reason in its log). Moving a database to another chain (testnet → mainnet) means wiping it
-// first: deploy/coolify/wipe-database.sql.
+// first.
 //
 // PONDER_SCHEMA overrides the indexer's schema (local runs). VIEWS_SCHEMA overrides rdctd_live.
 import { spawnSync } from 'node:child_process'
@@ -120,7 +120,7 @@ export async function claimNetwork(client, chainId) {
     if (held !== chainId)
       throw new Error(
         `this database holds chain ${held}'s data and this container is set to chain ${chainId}: nothing was started. ` +
-          'Wipe the database first (deploy/coolify/wipe-database.sql) or fix PONDER_CHAIN.',
+          'Use an empty database or fix PONDER_CHAIN.',
       )
     log(`database claimed for chain ${chainId}`)
   } catch (e) {
@@ -160,7 +160,7 @@ async function indexer() {
     // no SLOT: an older compose file that still runs one `indexer` service; it becomes the blue slot, and the
     // indexer-blue container of the current compose file later resumes the same schema
     const slot = process.env.SLOT || 'blue'
-    if (!process.env.SLOT) log('SLOT is not set: running as the blue slot (deploy/coolify/docker-compose.yml sets it)')
+    if (!process.env.SLOT) log('SLOT is not set: running as the blue slot (deploy/docker-compose.yml sets it)')
     if (slot !== 'blue' && slot !== 'green') throw new Error(`SLOT must be blue or green (got ${slot})`)
     const id = (process.env.INDEXING_ID || process.env.SOURCE_ID || process.env.BUILD_ID || 'local').toLowerCase().slice(0, 12)
     if (!/^[0-9a-z]+$/.test(id)) throw new Error(`not an indexing id: ${id}`)

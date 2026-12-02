@@ -1,0 +1,41 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "web",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd apps/web && NEXT_PUBLIC_RPC_URL=http://127.0.0.1:8591 exec pnpm dev --port 3100"
+      ],
+      "port": 3100
+    },
+    {
+      "name": "indexer",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd apps/indexer && BASE_SEPOLIA_RPC_URL=http://127.0.0.1:8591 exec npx ponder dev --disable-ui"
+      ],
+      "port": 42069
+    },
+    {
+      "name": "web-live",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd apps/web && exec pnpm dev --port 3100"
+      ],
+      "port": 3100
+    },
+    {
+      "name": "indexer-live",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd apps/indexer && exec npx ponder dev --disable-ui"
+      ],
+      "port": 42069
+    }
+  ]
+}

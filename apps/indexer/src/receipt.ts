@@ -97,6 +97,9 @@ export interface TraderQuery {
   swapLogIndex: number
   /** The shield router (0x0 when the deployment has none): a buy it receives belongs to whoever it wrapped for. */
   shieldRouter: Address
+  /** Contracts that buy for someone and pass the tokens on in the same transaction (the launch buy adapter, for a
+   *  launch's first buy): a buy they receive belongs to whoever they send it to. */
+  forwarders?: readonly Address[]
   /** Protocol contracts and sinks: a token transfer to one of them is never the buyer's. */
   ignore: readonly Address[]
   /** Used when the receipt does not say (it always should). */
@@ -106,7 +109,7 @@ export interface TraderQuery {
 /**
  * Who traded. A buy: the first transfer of the token out of the PoolManager after the Swap goes to the buyer (to the
  * shield router for a buy-and-wrap, and then the router's own Shielded log names whose encrypted balance received
- * it). A sell: the first transfer of the token into the PoolManager after the Swap comes from the seller. Only logs
+ * it; to a forwarder for a launch's first buy, and then the forwarder's own transfer names the buyer). A sell: the first transfer of the token into the PoolManager after the Swap comes from the seller. Only logs
  * up to the pool's next Swap are looked at, so two trades of one pool in one transaction keep their own traders.
  */
 export function traderOf(logs: readonly ReceiptLog[], q: TraderQuery): Address {
@@ -123,6 +126,13 @@ export function traderOf(logs: readonly ReceiptLog[], q: TraderQuery): Address {
     const to = topicAddress(log.topics[2]!)
     if (q.isBuy) {
       if (from !== pm || q.ignore.some((a) => same(a, to))) continue
+      if (q.forwarders?.some((f) => same(f, to))) {
+        for (const next of window) {
+          if (next.logIndex <= log.logIndex || !same(next.address, q.token) || next.topics[0] !== TRANSFER || next.topics.length < 3) continue
+          if (topicAddress(next.topics[1]!) === to) return topicAddress(next.topics[2]!)
+        }
+        return to
+      }
       if (!same(to, q.shieldRouter) || BigInt(q.shieldRouter) === 0n) return to
       for (const s of window) {
         if (s.logIndex < log.logIndex || !same(s.address, q.shieldRouter) || s.topics[0] !== SHIELDED) continue

@@ -60,7 +60,7 @@ up front) and keeps only our pools; `RPC_MAX_RPS` keeps it inside the public RPC
 
 ## On the server: API and two slots
 
-The image runs as three containers (deploy/coolify/docker-compose.yml, deploy/coolify/README.md "Indexer: mavi/yeşil"):
+The image runs as three containers (deploy/docker-compose.yml, deploy/docker-compose.yml):
 `api` (`ponder serve --schema rdctd_live`, the public API, never indexes) and two indexer slots, `indexer-blue` and
 `indexer-green` (`ponder start --schema rdctd_<slot>_<indexing id> --views-schema rdctd_live`). Once a slot has
 caught up, Ponder points the views of `rdctd_live` at its schema in one transaction; the running API reads the new

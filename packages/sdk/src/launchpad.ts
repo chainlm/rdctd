@@ -49,7 +49,7 @@ export interface ResolvedLaunchpadNetwork {
   network: LaunchpadNetwork
   isTestnet: boolean
   chain: Chain
-  /** The same chain through its Flashblocks RPC. */
+  /** The same chain through its Flashblocks RPC, where there is one to use (else `chain`). */
   preconfChain: Chain
 }
 
@@ -69,7 +69,13 @@ export function resolveLaunchpadNetwork(env: LaunchpadNetworkEnv = {}): Resolved
     network,
     isTestnet,
     chain: withRpc(isTestnet ? baseSepolia : base, env.rpcUrl, 'RPC URL'),
-    preconfChain: withRpc(isTestnet ? baseSepoliaPreconf : basePreconf, env.preconfRpcUrl, 'Flashblocks RPC URL'),
+    // Base Sepolia's public Flashblocks endpoint asks for credentials (HTTP 401, checked 2026-12-02): on the testnet
+    // the Flashblocks chain is used only with an endpoint of the caller's own, and is the plain chain otherwise.
+    preconfChain: isTestnet
+      ? env.preconfRpcUrl?.trim()
+        ? withRpc(baseSepoliaPreconf, env.preconfRpcUrl, 'Flashblocks RPC URL')
+        : withRpc(baseSepolia, env.rpcUrl, 'RPC URL')
+      : withRpc(basePreconf, env.preconfRpcUrl, 'Flashblocks RPC URL'),
   }
 }
 

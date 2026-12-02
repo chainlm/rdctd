@@ -103,3 +103,11 @@ test('traderOf: two trades of one pool in one transaction keep their own traders
 test('traderOf: the fallback when the receipt does not say', () => {
   assert.equal(traderOf([swap(1, POOL, ROUTER, -5n, 9n)], q(true, 1)), a(0x99))
 })
+
+test('traderOf: a buy through a forwarder belongs to whoever the forwarder sends it to', () => {
+  const ADAPTER = a(0x44)
+  const logs = [swap(1, POOL, ADAPTER, -5n, 9n), transfer(2, TOKEN, PM, HOOK), transfer(3, TOKEN, PM, ADAPTER), transfer(4, TOKEN, ADAPTER, ALICE)]
+  assert.equal(traderOf(logs, { ...q(true, 1), forwarders: [ADAPTER] }), ALICE)
+  assert.equal(traderOf(logs, q(true, 1)), ADAPTER) // not told about the forwarder
+  assert.equal(traderOf(logs.slice(0, 3), { ...q(true, 1), forwarders: [ADAPTER] }), ADAPTER) // it kept the tokens
+})

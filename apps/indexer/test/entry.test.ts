@@ -46,5 +46,5 @@ test('the same chain starts again', async () => {
 
 test('a database that holds another chain stops the container', async () => {
   const c = fakeClient(84532)
-  await assert.rejects(claimNetwork(c, 91341), /holds chain 84532's data.*set to chain 91341.*Wipe the database first/)
+  await assert.rejects(claimNetwork(c, 91341), /holds chain 84532's data.*set to chain 91341.*Use an empty database/)
 })

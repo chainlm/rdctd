@@ -1,9 +1,8 @@
-# Ballast launchpad indexer (GIWA). Build context: the repo root (pnpm workspace). Built and pushed by
-# .github/workflows/images.yml; the server only pulls it (deploy/coolify/docker-compose.yml).
-#
-# One image, two roles (ROLE): `indexer` (default) is one blue/green indexer slot (`ponder start`), `api` is the
-# public REST API (`ponder serve` on the views schema rdctd_live). scripts/indexer-entry.mjs prepares the database
-# for the role and prints the ponder arguments; the shell then execs ponder, so ponder gets the container's signals.
+# Rdctd indexer (Ponder) and its read-only REST API. Build context: the repo root (pnpm workspace).
+# One image, two roles (scripts/indexer-entry.mjs): ROLE=indexer follows the chain into its own schema, ROLE=api
+# serves the public API from the views schema the caught-up indexer points at its tables.
+# INDEXING_ID names the indexer's schema: pass `--build-arg INDEXING_ID=$(bash scripts/indexing-id.sh)` so a change
+# to what shapes the index gets a fresh schema (and the old one keeps serving until the new one has caught up).
 FROM node:22-slim
 WORKDIR /app
 RUN corepack enable
@@ -13,7 +12,7 @@ COPY packages/sdk/package.json packages/sdk/
 COPY apps/indexer/package.json apps/indexer/
 COPY apps/web/package.json apps/web/
 COPY contracts/package.json contracts/
-RUN pnpm install --frozen-lockfile --filter "@rdctd/indexer..."
+RUN CI=true pnpm install --frozen-lockfile --filter "@rdctd/indexer..."
 COPY packages/sdk packages/sdk
 COPY apps/indexer apps/indexer
 COPY scripts/indexer-entry.mjs apps/indexer/entry.mjs

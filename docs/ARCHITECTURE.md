@@ -23,11 +23,11 @@ Base
 
 | Parça | Durum |
 |---|---|
-| `contracts/` | Base'e uyarlandı; testler ve Base ana ağ fork testi geçiyor. Henüz hiçbir ağa deploy edilmedi. |
+| `contracts/` | Base Sepolia'da canlı (2026-12-02, blok 66555919). Ana ağa deploy edilmedi. |
 | `packages/sdk` | Base'e uyarlandı; şifreli katmanın çağrı kurucuları (`shield.ts`) eklendi. |
 | `apps/indexer`, `apps/keeper`, `apps/monitor` | Base'e uyarlandı. Yerel bir Base Sepolia çatalında (anvil) üçü de gerçek deploy'a karşı denendi; canlı ağda henüz çalışmadı. |
-| `apps/web` | Yok. Baştan yazılacak. |
-| `deploy/coolify`, `.github/workflows/images.yml` | Ballast'ın sunucu ve imaj düzeni; uyarlanmadı (monitor'ün Dockerfile'ı da yok). |
+| `apps/web` | Bütün sayfalar yazıldı. Yerelden canlı Base Sepolia deploy'una bağlanıp çalışıyor; henüz Vercel'e deploy edilmedi. |
+| `deploy/` | Servisler için Docker Compose (Postgres, indexer, API, keeper, monitor). Yazıldı, henüz bir sunucuda çalıştırılmadı (bu makinede Docker yok). |
 
 ## Kontratlar (`contracts/`)
 
@@ -71,6 +71,23 @@ kaydeder, Inco kasasını varsayılan temettü hariç tutma listesine ekler, ilk
 | Inco CommonVault | `0x35A38eFec618cD1924CBf4FB84bE187323Fa7E55` | aynı adres |
 | Yaptırım oracle'ı | `0x3A91A31cB3dC49b4db9Ce721F50a9D076c8D739B` (kodu var, `isSanctioned` yanıt veriyor; Chainalysis'in resmi kontratı olduğu ayrıca teyit edilmeli) | yok (bu adreste kod yok) |
 | Chainlink ETH/USD | `0x71041dddad3595F9CEd3DcCFBe3D1F4b0a16Bb70` | kullanılmıyor (test ağı da ana ağ fiyatını gösterir) |
+
+**Base Sepolia deploy'u** (tam liste: `contracts/deployments/launchpad/84532.json`):
+
+| | Adres |
+|---|---|
+| LaunchFactory | `0x956F03035CaeDaddD7FE13AE48F128E0c1c60477` |
+| LaunchHook | `0xe386d3a7e767E8cEe995e48202b55e1A7041EAcc` |
+| FeeEscrow | `0xd705362E63520F67FB9E9c11B6F86C2b9953e881` |
+| SwapRouter | `0xc75D911aB9bf2E5b77f82E92267aD1fEA909Fc74` |
+| LaunchBuyAdapter | `0x9BB3a507d0b7b89e66D04F45c65B0fa3E49ac6B6` |
+| ShieldRouter | `0x2E48a7b9D55aC4fE36cF3329835162c994EBeCE3` |
+| AnnouncementRegistry | `0x0fD1937B15fD741F18500bf816e73F81cEcd95ab` |
+| Genesis token | `0x38b3ab055B1FFA2E64E2f42C94685F779f15DC7D` |
+| Sahip ve gelir adresi | `0xb78Bcab2fAa2f0308B90eE9bc94fF53542455DFF` |
+| Fiyat güncelleyici (keeper) | `0x16E07544Df4cC0B982FB5dF382685672ef4647B3` |
+
+Test ağında yaptırım oracle'ı yok; ShieldRouter'daki kontrol kapalı kuruldu.
 
 **Testler.** `forge test` 250 test (1 atlanan). `test/fork/BaseFork.t.sol` yalnızca `BASE_FORK_RPC` verilince çalışır:
 gerçek PoolManager ve gerçek Inco fabrikasına karşı launch, alım + sarma ve temettü hariç tutmayı doğrular. Açma
@@ -125,4 +142,35 @@ Barındırma: indexer, API, keeper ve monitor Docker Compose ile; web Vercel'de.
 
 ## Web (`apps/web`)
 
-Henüz yok. Sayfalar, tasarım dili ve yığın: [DECISIONS.md](DECISIONS.md), "Frontend".
+Next.js 16 (App Router, Cache Components), Tailwind 4, wagmi 3 / viem 2, TanStack Query. Sayfalar statik kabuk olarak
+önceden üretilir; piyasa verisi tarayıcıda indexer API'sinden okunur ve `/live` akışıyla güncellenir.
+
+- **Tasarım dili** chatcn'in kendi temasıdır (nötr gri skala, Geist yazı, açık ve koyu), ai-sdk.dev çizgisinde.
+  `app/globals.css` dosyasının neredeyse tamamı shadcn ve chatcn tarafından üretilir; sondaki küçük "Rdctd" bloğu
+  yalnızca rakam yazısını, artış/düşüş renklerini ve sansür şeridini ekler. Özel tema yazılmaz.
+- **Arayüz hazır bileşenlerden kurulur, elle çizilmez.** `components/ui/chatcn`: düğme, menü, pencere, ipucu,
+  veri tablosu (Markets), istatistik kartları, komut paleti (⌘K token arama), durum rozeti, grafik.
+  `components/reactbits`: karakter alanı arka planı (LetterGlitch) ve metin çözme animasyonu (DecryptedText).
+  `components/redacted.tsx` sansür şeridi (`Redacted`) ve sahibinin açabildiği değer (`Reveal`).
+- **Cüzdan:** Base Account, tarayıcının duyurduğu cüzdanlar ve (proje kimliği verilirse) WalletConnect. Hazır cüzdan
+  kiti yok; bağlantı penceresi bizim.
+- **Veri katmanı** (`lib/`) Ballast'tan taşındı ve uyarlandı: API istemcisi ve tipleri, sorgu kancaları, canlı akış.
+- **Gizli katman** `lib/confidential.ts` içinde Inco istemcisine (`@inco/ctoken`) bağlanır; istemci ilk kullanımda
+  yüklenir. Bakiye yalnızca kullanıcı isteyince, kendi tarayıcısında çözülür.
+- **Yerel geliştirme:** `bash scripts/dev-fork.sh` Base Sepolia'nın yerel bir çatalını açar, launchpad'i oraya kurar
+  ve birkaç launch ile işlem ekler; ardından indexer ve site o çatala karşı çalıştırılır. `stop` her şeyi geri alır.
+
+Sayfalar: Tokens · Token · Launch · Activity · Analytics · Docs · Profile · Admin · Terms / Privacy / Disclosures.
+Hepsi yazıldı ve yerel bir Base Sepolia çatalında gerçek veriyle tarayıcıda denendi. Yer tutucu sayfa kalmadı.
+
+- **Token görselleri:** sunucuda `PINATA_JWT` varsa IPFS'e (Pinata) yüklenir; yoksa görsel tarayıcıda 128 px'e
+  küçültülüp token'ın kendi zincir üstü meta verisine `data:` adresi olarak yazılır (hesap ve barındırma gerekmez).
+- **İlk giriş onayı:** Terms, Privacy ve Disclosures için sürümlü, zincire göre ayrı tutulan onay penceresi.
+- **Ülke kısıtı:** `proxy.ts`, `x-vercel-ip-country` başlığına göre engelli ülkelere 451 döndürür. Liste
+  `BLOCKED_COUNTRIES` ile verilir; varsayılan yalnızca kapsamlı yaptırım altındaki dört ülkedir ve bir başlangıçtır.
+- **Hukuki metinler** test ağı için projenin kendi yazdığı metinlerdir, bir hukukçu görmedi; ana ağ derlemesinde
+  sayfalar bunu açıkça yazar (`LEGAL_READY`).
+- **Canlı ağda denenecekler:** gizli bakiyeyi okuma (Reveal), açma (Make public) ve gizli gönderim Inco ağına bağlı
+  olduğu için yerel çatalda çalışmaz; ilk denemeleri Base Sepolia deploy'undan sonra yapılır.
+
+Kararlar: [DECISIONS.md](DECISIONS.md), "Frontend".

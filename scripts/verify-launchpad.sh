@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publishes the source of every launchpad contract of a deployment on its Blockscout explorer:
+# Publishes the source of every launchpad contract of a deployment (on Sourcify, which its Blockscout explorer reads):
 #
 #   EXPLORER_URL=https://explorer.example bash scripts/verify-launchpad.sh <chainId>
 #   DRY_RUN=1 bash scripts/verify-launchpad.sh 84532          # prints the commands, submits nothing
@@ -15,6 +15,10 @@
 #
 # Env: EXPLORER_URL (the chain's Blockscout; defaults for Base 8453 and Base Sepolia 84532);
 #   RPC_URL (needed only when the explorer has no creation bytecode; same defaults);
+#   VERIFIER (default sourcify): where the source is submitted. Sourcify needs no key and Blockscout shows what it
+#   holds; `blockscout` submits to the explorer's own API, which refuses back-to-back requests without an API key;
+#   VERIFY_PAUSE_S (default 20): seconds between two submissions; the public explorer API limits requests and answers
+#   "Too many requests" when contracts are sent back to back;
 #   INCLUDE_V4=1 also verifies poolManager / stateView / quoter (only on a chain where we deployed our own Uniswap v4;
 #   on Base and Base Sepolia they are the canonical deployment); DRY_RUN=1;
 #   FOUNDRY_OUT / FOUNDRY_CACHE_PATH (default: a temporary directory, so the checkout is not touched).
@@ -120,8 +124,13 @@ while read -r key target; do
   [[ -f "$artifact" ]] || { echo "   no local artifact $artifact"; FAIL+=("$key (not compiled)"); continue; }
   if ! deployed="$(creation_code "$addr")"; then echo "   cannot read its creation bytecode"; FAIL+=("$key (no creation bytecode)"); continue; fi
   if ! args="$(ctor_args "$artifact" "$deployed" 2>&1)"; then echo "   $args"; FAIL+=("$key (code differs)"); continue; fi
-  cmd=(forge verify-contract "$addr" "$target" --chain "$CHAIN" --verifier blockscout --verifier-url "$EXPLORER_URL/api/" --watch)
-  [[ "$args" == "0x" ]] || cmd+=(--constructor-args "$args")
+  if [[ "${VERIFIER:-sourcify}" == "blockscout" ]]; then
+    cmd=(forge verify-contract "$addr" "$target" --chain "$CHAIN" --verifier blockscout --verifier-url "$EXPLORER_URL/api/" --watch)
+    [[ "$args" == "0x" ]] || cmd+=(--constructor-args "$args")
+  else
+    # Sourcify reads the constructor arguments from the chain itself
+    cmd=(forge verify-contract "$addr" "$target" --chain "$CHAIN" --verifier sourcify --watch)
+  fi
   if jq -e '.bytecode.linkReferences | length > 0' "$artifact" >/dev/null; then cmd+=(--libraries "$LIBRARIES"); fi
   if [[ "${DRY_RUN:-0}" == "1" ]]; then
     echo "   (cd contracts && $(printf '%q ' "${cmd[@]}"))"
@@ -129,6 +138,7 @@ while read -r key target; do
     continue
   fi
   if "${cmd[@]}" </dev/null; then OK+=("$key"); else FAIL+=("$key (forge verify-contract failed)"); fi
+  sleep "${VERIFY_PAUSE_S:-20}"
 done <<<"$TARGETS"
 
 echo

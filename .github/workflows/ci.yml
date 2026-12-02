@@ -56,11 +56,15 @@ jobs:
         run: pnpm --filter @rdctd/keeper test
       - name: Indexer tests
         run: pnpm --filter @rdctd/indexer test
+      - name: Site build
+        run: pnpm --filter @rdctd/web build
       - name: Deploy scripts parse
         run: |
           node --check scripts/indexer-entry.mjs
           bash -n scripts/deploy-launchpad.sh
           bash -n scripts/verify-launchpad.sh
+          bash -n scripts/dev-fork.sh
+          bash scripts/indexing-id.sh
           bash scripts/indexing-id.sh
       - name: Indexer codegen
         working-directory: apps/indexer

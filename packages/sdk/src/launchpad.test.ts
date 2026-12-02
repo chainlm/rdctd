@@ -48,7 +48,8 @@ test('the network defaults to Base Sepolia', () => {
     assert.equal(r.network, 'base-sepolia')
     assert.equal(r.isTestnet, true)
     assert.equal(r.chain, baseSepolia)
-    assert.equal(r.preconfChain, baseSepoliaPreconf)
+    // the testnet's public Flashblocks endpoint is not open: without one of the caller's own, the plain chain
+    assert.equal(r.preconfChain, baseSepolia)
   }
 })
 
@@ -71,6 +72,9 @@ test('the caller\'s own RPC endpoints replace the public ones', () => {
   assert.equal(resolveLaunchpadNetwork({ rpcUrl: '  ' }).chain, baseSepolia)
   assert.throws(() => resolveLaunchpadNetwork({ rpcUrl: 'ws://x' }), /RPC URL/)
   assert.throws(() => resolveLaunchpadNetwork({ preconfRpcUrl: 'nope' }), /Flashblocks/)
+  const own = resolveLaunchpadNetwork({ preconfRpcUrl: 'https://flash.example' })
+  assert.equal(own.preconfChain.id, baseSepoliaPreconf.id)
+  assert.equal(own.preconfChain.rpcUrls.default.http[0], 'https://flash.example')
 })
 
 // ---- token address prediction and salt mining ----

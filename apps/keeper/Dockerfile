@@ -1,7 +1,4 @@
-# Ballast price-updater keeper. Build context: the repo root (pnpm workspace). Built and pushed by
-# .github/workflows/images.yml; the server only pulls it (deploy/coolify/docker-compose.yml, mem_limit 96m). No build
-# step: Node runs the TypeScript sources with --experimental-strip-types, like xbot. No public port: /health listens
-# on 127.0.0.1 inside the container, for the healthcheck below only.
+# Rdctd price keeper: keeps each pair asset's opening tick at the target market cap. Build context: the repo root.
 FROM node:22-slim
 WORKDIR /app
 RUN corepack enable

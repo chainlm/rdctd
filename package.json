@@ -28,7 +28,9 @@
     "ignoredBuiltDependencies": [
       "bufferutil",
       "keccak",
-      "utf-8-validate"
+      "utf-8-validate",
+      "sharp",
+      "unrs-resolver"
     ],
     "overrides": {
       "@base-org/account": "2.2.0",

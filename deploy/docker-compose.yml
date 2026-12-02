@@ -1,0 +1,108 @@
+# The services behind the site: Postgres, the indexer and its API, the price keeper and the monitor. The site itself
+# is deployed on Vercel and reads the API over HTTPS.
+#
+#   cp deploy/.env.example deploy/.env      # fill in
+#   INDEXING_ID=$(bash scripts/indexing-id.sh) docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+#
+# Put the API (port 42069) behind a TLS reverse proxy and point NEXT_PUBLIC_INDEXER_URL at it. Nothing else here
+# needs to be reachable from outside. Every service runs as a non-root user and restarts on its own.
+name: rdctd
+
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+
+services:
+  postgres:
+    <<: *common
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: rdctd
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+      POSTGRES_DB: rdctd
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rdctd -d rdctd"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # follows the chain; when caught up, points the views schema (rdctd_live) at its tables
+  indexer:
+    <<: *common
+    build:
+      context: ..
+      dockerfile: apps/indexer/Dockerfile
+      args:
+        INDEXING_ID: ${INDEXING_ID:-local}
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      ROLE: indexer
+      SLOT: blue
+      PONDER_CHAIN: ${NETWORK:-base-sepolia}
+      DATABASE_URL: postgresql://rdctd:${POSTGRES_PASSWORD}@postgres:5432/rdctd
+      BASE_SEPOLIA_RPC_URL: ${BASE_SEPOLIA_RPC_URL:-}
+      BASE_RPC_URL: ${BASE_RPC_URL:-}
+      PRICE_RPC_URL: ${PRICE_RPC_URL:-}
+      RPC_MAX_RPS: ${RPC_MAX_RPS:-20}
+      QUOTE_PRICES: ${QUOTE_PRICES:-}
+
+  # the public, read-only API (never indexes)
+  api:
+    <<: *common
+    build:
+      context: ..
+      dockerfile: apps/indexer/Dockerfile
+      args:
+        INDEXING_ID: ${INDEXING_ID:-local}
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      ROLE: api
+      PORT: 42069
+      PONDER_CHAIN: ${NETWORK:-base-sepolia}
+      DATABASE_URL: postgresql://rdctd:${POSTGRES_PASSWORD}@postgres:5432/rdctd
+      BASE_SEPOLIA_RPC_URL: ${BASE_SEPOLIA_RPC_URL:-}
+      BASE_RPC_URL: ${BASE_RPC_URL:-}
+      PRICE_RPC_URL: ${PRICE_RPC_URL:-}
+      RATE_LIMIT_PER_MIN: ${RATE_LIMIT_PER_MIN:-1200}
+    ports:
+      - "127.0.0.1:42069:42069"
+
+  # moves each pair asset's opening tick with its price; idle without a key, dry run unless told otherwise
+  keeper:
+    <<: *common
+    build:
+      context: ..
+      dockerfile: apps/keeper/Dockerfile
+    depends_on: [api]
+    environment:
+      LAUNCHPAD_NETWORK: ${NETWORK:-base-sepolia}
+      RPC_URL: ${KEEPER_RPC_URL:-}
+      INDEXER_URL: http://api:42069
+      KEEPER_PRIVATE_KEY: ${KEEPER_PRIVATE_KEY:-}
+      KEEPER_DRY_RUN: ${KEEPER_DRY_RUN:-1}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+
+  # watches owner-level events and whether the API and the site answer; alerts to a webhook. Holds no key.
+  monitor:
+    <<: *common
+    build:
+      context: ..
+      dockerfile: apps/monitor/Dockerfile
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      LAUNCHPAD_NETWORK: ${NETWORK:-base-sepolia}
+      RPC_URL: ${MONITOR_RPC_URL:-}
+      DATABASE_URL: postgresql://rdctd:${POSTGRES_PASSWORD}@postgres:5432/rdctd
+      INDEXER_URL: http://api:42069
+      SITE_URL: ${SITE_URL:-https://rdctd.fun}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+
+volumes:
+  pgdata:

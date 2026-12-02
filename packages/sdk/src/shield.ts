@@ -223,6 +223,8 @@ export interface ConfidentialBackend {
   /** Send `amount` from the holder's encrypted balance to `to`'s. The amount is encrypted; both addresses are
    *  public. A balance that does not cover the amount moves nothing and does not revert. */
   send(o: { token: Address; to: Address; amount: bigint }): Promise<Hex>
-  /** The proof for unwrapping `amount` now (see `unwrapCall`, `revealAndSellCalls`). */
-  unwrapProof(o: { token: Address; amount: bigint }): Promise<UnwrapProof>
+  /** Unwrap `amount` to the holder's own wallet: gets the proof and sends the unwrap in one step (the vendor's client
+   *  does not hand the proof out, so an unwrap cannot yet be batched with a sell; `revealAndSellCalls` is for when it
+   *  can). Resolves with the transaction hash once it is confirmed. */
+  unwrap(o: { token: Address; amount: bigint }): Promise<Hex>
 }

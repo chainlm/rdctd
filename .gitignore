@@ -18,5 +18,4 @@ contracts/deployments/31337.json
 *.tsbuildinfo
 contracts/broadcast/
 
-# the local X lookup server keeps which wallet is which account here (apps/xbot, pnpm resolve)
-apps/xbot/.resolve-cache.json
+deploy/.env
