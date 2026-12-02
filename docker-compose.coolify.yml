@@ -1,0 +1,136 @@
+# Rdctd on Coolify: Postgres, the indexer, its public API, the price keeper and the monitor, as one Docker Compose
+# application built from this repository on the server (deploy/coolify/README.md has the one-time steps). The site is
+# on Vercel and reads the API over HTTPS.
+#
+# In Coolify: build pack "Docker Compose", base directory "/", compose location "/docker-compose.coolify.yml".
+# The only service with a domain is `api` (port 42069). Nothing publishes a host port; Postgres, the indexer, the
+# keeper and the monitor are reachable only inside the stack's network. Every image installs its dependencies and
+# runs TypeScript directly: there is no compile step, so a build is a `pnpm install` (about a minute).
+#
+# Environment (Coolify → the application → Environment Variables). Secrets are entered there, never in this file.
+#   POSTGRES_PASSWORD        required. Any long random string; set once and never changed (it is baked into the volume)
+#   NETWORK                  base-sepolia (default) or base. One stack serves one network: mainnet is a second
+#                            application on its own server with its own database
+#   BASE_SEPOLIA_RPC_URL     the indexer's RPC, comma separated, first that answers wins. The indexer fetches every
+#   BASE_RPC_URL             block (5 a second): the free public endpoint first, the paid one behind it
+#   KEEPER_RPC_URL           the keeper's and the monitor's RPC (a few requests a minute: the paid endpoint)
+#   MONITOR_RPC_URL
+#   KEEPER_PRIVATE_KEY       the price updater's key. Empty: the keeper idles
+#   KEEPER_DRY_RUN           1 (default): decide and log, send nothing. 0 once a dry run looks right
+#   ALERT_WEBHOOK_URL        where the keeper and the monitor send alerts (Discord / Slack webhook). Empty: logs only
+#   SITE_URL                 the site the monitor checks (default https://rdctd.fun)
+#   PRICE_RPC_URL, QUOTE_PRICES, RPC_MAX_RPS, RATE_LIMIT_PER_MIN   optional, see deploy/.env.example
+#
+# Memory limits are hard caps: the server is shared, and a service that grows past its cap is restarted alone instead
+# of pushing its neighbours into swap. The figures are what the same services of the sibling stacks use, with room.
+
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+
+x-indexer-build: &indexer-build
+  context: .
+  dockerfile: apps/indexer/Dockerfile
+  args:
+    # the commit, shown by the API's /lag; the schema's name comes from the image's own hash of the indexing sources
+    SOURCE_ID: ${SOURCE_COMMIT:-local}
+
+services:
+  postgres:
+    <<: *common
+    image: postgres:17-alpine
+    mem_limit: 512m
+    shm_size: 128m
+    environment:
+      POSTGRES_USER: rdctd
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: rdctd
+    volumes:
+      - rdctd-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rdctd -d rdctd"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # follows the chain; when caught up, points the views schema (rdctd_live) at its tables. A deploy that changes
+  # what is indexed starts a new schema from the start block; until it has caught up the API keeps serving the old one
+  indexer:
+    <<: *common
+    build: *indexer-build
+    mem_limit: 640m
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      ROLE: indexer
+      SLOT: blue
+      PONDER_CHAIN: ${NETWORK:-base-sepolia}
+      DATABASE_URL: postgresql://rdctd:${POSTGRES_PASSWORD}@postgres:5432/rdctd
+      BASE_SEPOLIA_RPC_URL: ${BASE_SEPOLIA_RPC_URL:-}
+      BASE_RPC_URL: ${BASE_RPC_URL:-}
+      PRICE_RPC_URL: ${PRICE_RPC_URL:-}
+      RPC_MAX_RPS: ${RPC_MAX_RPS:-20}
+      QUOTE_PRICES: ${QUOTE_PRICES:-}
+
+  # the public, read-only API (never indexes). The one service with a domain
+  api:
+    <<: *common
+    build: *indexer-build
+    mem_limit: 384m
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      ROLE: api
+      PORT: 42069
+      PONDER_CHAIN: ${NETWORK:-base-sepolia}
+      DATABASE_URL: postgresql://rdctd:${POSTGRES_PASSWORD}@postgres:5432/rdctd
+      BASE_SEPOLIA_RPC_URL: ${BASE_SEPOLIA_RPC_URL:-}
+      BASE_RPC_URL: ${BASE_RPC_URL:-}
+      PRICE_RPC_URL: ${PRICE_RPC_URL:-}
+      RATE_LIMIT_PER_MIN: ${RATE_LIMIT_PER_MIN:-1200}
+    expose:
+      - "42069"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:42069/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 120s
+      retries: 5
+
+  # moves each pair asset's opening tick with its price; idle without a key, dry run unless told otherwise
+  keeper:
+    <<: *common
+    build:
+      context: .
+      dockerfile: apps/keeper/Dockerfile
+    mem_limit: 192m
+    depends_on: [api]
+    environment:
+      LAUNCHPAD_NETWORK: ${NETWORK:-base-sepolia}
+      RPC_URL: ${KEEPER_RPC_URL:-}
+      INDEXER_URL: http://api:42069
+      KEEPER_PRIVATE_KEY: ${KEEPER_PRIVATE_KEY:-}
+      KEEPER_DRY_RUN: ${KEEPER_DRY_RUN:-1}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+
+  # watches owner-level events and whether the API and the site answer; alerts to a webhook. Holds no key
+  monitor:
+    <<: *common
+    build:
+      context: .
+      dockerfile: apps/monitor/Dockerfile
+    mem_limit: 192m
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      LAUNCHPAD_NETWORK: ${NETWORK:-base-sepolia}
+      RPC_URL: ${MONITOR_RPC_URL:-}
+      DATABASE_URL: postgresql://rdctd:${POSTGRES_PASSWORD}@postgres:5432/rdctd
+      INDEXER_URL: http://api:42069
+      SITE_URL: ${SITE_URL:-https://rdctd.fun}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+
+volumes:
+  rdctd-pgdata:

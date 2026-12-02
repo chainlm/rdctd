@@ -48,3 +48,13 @@ test('a database that holds another chain stops the container', async () => {
   const c = fakeClient(84532)
   await assert.rejects(claimNetwork(c, 91341), /holds chain 84532's data.*set to chain 91341.*Use an empty database/)
 })
+
+test('indexingId: a given id wins, then the image\'s own, then the source and build ids', async () => {
+  const { indexingId } = await import('../../../scripts/indexer-entry.mjs')
+  assert.equal(indexingId({ INDEXING_ID: 'ABCDEF012345' }, 'ffff'), 'abcdef012345')
+  // a server that builds from the repository gives none: the image's hash of the indexing sources names the schema
+  assert.equal(indexingId({ INDEXING_ID: 'local', SOURCE_ID: 'c0ffee' }, 'ffff'), 'ffff')
+  assert.equal(indexingId({ SOURCE_ID: 'c0ffee' }, 'ffff'), 'ffff')
+  assert.equal(indexingId({ SOURCE_ID: 'c0ffee', BUILD_ID: 'b1' }, null), 'c0ffee')
+  assert.equal(indexingId({}, null), 'local')
+})

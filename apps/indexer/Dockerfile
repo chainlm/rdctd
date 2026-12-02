@@ -16,6 +16,13 @@ RUN CI=true pnpm install --frozen-lockfile --filter "@rdctd/indexer..."
 COPY packages/sdk packages/sdk
 COPY apps/indexer apps/indexer
 COPY scripts/indexer-entry.mjs apps/indexer/entry.mjs
+# The image's own indexing id, for a build that is given none (INDEXING_ID stays "local": a server that builds from the
+# repository cannot run scripts/indexing-id.sh, which reads git). A hash of what shapes the index: the handlers, schema
+# and config (not the REST API or the tests), the SDK, the entry script, the patches and the lockfile. Same sources,
+# same id, so a rebuild resumes its schema and only an indexing change re-indexes.
+RUN { find apps/indexer/ponder.config.ts apps/indexer/ponder.schema.ts apps/indexer/entry.mjs apps/indexer/src packages/sdk/src \
+        packages/sdk/package.json patches pnpm-lock.yaml -type f ! -path 'apps/indexer/src/api/*' ! -name '*.test.*' ! -name '*.spec.*' \
+      | LC_ALL=C sort | xargs sha1sum; } | sha1sum | cut -c1-40 > apps/indexer/.indexing-id
 WORKDIR /app/apps/indexer
 ENV NODE_ENV=production
 # BUILD_ID is the git commit the image was built from, SOURCE_ID the hash of the sources the image was built from

@@ -23,7 +23,7 @@ apps/indexer/    Ponder + API
 apps/keeper/     açılış fiyatı güncelleyici
 apps/monitor/    yönetici olay izleme
 apps/web/        site (Next.js)
-deploy/          sunucu düzeni (henüz Base'e uyarlanmadı)
+deploy/          sunucu düzeni: Coolify (deploy/coolify) ve düz Docker Compose
 scripts/         deploy, doğrulama, logo sabitleme
 ```
 
@@ -96,13 +96,15 @@ bash scripts/verify-launchpad.sh 84532
 ```
 
 5. **Adresleri commit et:** `contracts/deployments/launchpad/84532.json` ve `packages/sdk/src/generated/`.
-6. **Servisler.** Bir sunucuda `deploy/.env.example` dosyasını `deploy/.env` olarak doldur, sonra:
+6. **Servisler.** Coolify'da tek bir Docker Compose uygulaması: [deploy/coolify/README.md](deploy/coolify/README.md)
+   (dosya: `docker-compose.coolify.yml`). Coolify olmayan bir sunucuda `deploy/.env.example` dosyasını `deploy/.env`
+   olarak doldur, sonra:
 
 ```bash
 INDEXING_ID=$(bash scripts/indexing-id.sh) docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
 ```
 
-   API'yi (42069) TLS'li bir ters vekilin arkasına koy.
+   ve API'yi (42069) TLS'li bir ters vekilin arkasına koy.
 7. **Site.** `apps/web` Vercel'e deploy edilir; `apps/web/.env.example` içindeki değişkenler (en azından
    `NEXT_PUBLIC_INDEXER_URL`) Vercel'de tanımlanır.
 

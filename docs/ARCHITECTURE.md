@@ -27,7 +27,7 @@ Base
 | `packages/sdk` | Base'e uyarlandı; şifreli katmanın çağrı kurucuları (`shield.ts`) eklendi. |
 | `apps/indexer`, `apps/keeper`, `apps/monitor` | Base'e uyarlandı. Yerel bir Base Sepolia çatalında (anvil) üçü de gerçek deploy'a karşı denendi; canlı ağda henüz çalışmadı. |
 | `apps/web` | Bütün sayfalar yazıldı. Yerelden canlı Base Sepolia deploy'una bağlanıp çalışıyor; henüz Vercel'e deploy edilmedi. |
-| `deploy/` | Servisler için Docker Compose (Postgres, indexer, API, keeper, monitor). Yazıldı, henüz bir sunucuda çalıştırılmadı (bu makinede Docker yok). |
+| `deploy/` | Servisler için Docker Compose (Postgres, indexer, API, keeper, monitor). Coolify'da depo kökündeki `docker-compose.coolify.yml` kullanılır (`deploy/coolify/README.md`); testnet sunucusunda bir kez geçici adla çalıştırılıp doğrulandı (2026-12-02), Coolify üzerinden kurulum sürüyor. |
 
 ## Kontratlar (`contracts/`)
 
@@ -138,7 +138,7 @@ ETH/USD iki kaynaktan gelir: Base'deki Chainlink beslemesi ve Coinbase; ikisi %2
 hariç tutmaları) ve servislerin ayakta olup olmadığını izler, bir webhook'a uyarı gönderir. Anahtar görmez, işlem
 göndermez. Konumu `DATABASE_URL` varsa Postgres'te (`rdctd_app.monitor_state`), yoksa bellekte tutar.
 
-Barındırma: indexer, API, keeper ve monitor Docker Compose ile; web Vercel'de.
+Barındırma: indexer, API, keeper ve monitor Coolify'da tek Docker Compose uygulaması (testnet mevcut Hetzner sunucusunda, mainnet ayrı sunucuda); web Vercel'de.
 
 ## Web (`apps/web`)
 

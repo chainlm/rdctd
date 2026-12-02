@@ -23,7 +23,8 @@
 //
 // PONDER_SCHEMA overrides the indexer's schema (local runs). VIEWS_SCHEMA overrides rdctd_live.
 import { spawnSync } from 'node:child_process'
-import { pathToFileURL } from 'node:url'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const ROLE = process.env.ROLE || 'indexer'
 const VIEWS = process.env.VIEWS_SCHEMA || 'rdctd_live'
@@ -35,6 +36,24 @@ const FRESH_MS = 60_000
 
 // the same names ponder.config.ts takes
 const CHAIN_IDS = { 'base-sepolia': 84532, base: 8453 }
+
+/** The id the image worked out for itself at build time (apps/indexer/Dockerfile writes .indexing-id next to this
+ *  file: a hash of the sources that shape the index), or null outside an image. */
+function imageIndexingId() {
+  try {
+    return readFileSync(fileURLToPath(new URL('./.indexing-id', import.meta.url)), 'utf8').trim() || null
+  } catch {
+    return null
+  }
+}
+
+/** Which indexing id names the schema: the one the build was given (INDEXING_ID, from scripts/indexing-id.sh), else
+ *  the image's own, else the source or build id. A build that was given none (INDEXING_ID unset or "local", as when
+ *  the server builds the image itself) still re-indexes only when the indexing sources change. */
+export function indexingId(env, fromImage) {
+  const given = env.INDEXING_ID && env.INDEXING_ID !== 'local' ? env.INDEXING_ID : null
+  return (given || fromImage || env.SOURCE_ID || env.BUILD_ID || 'local').toLowerCase()
+}
 
 const log = (msg) => process.stderr.write(`[entry] ${msg}\n`)
 const out = (line) => process.stdout.write(`${line}\n`)
@@ -162,7 +181,7 @@ async function indexer() {
     const slot = process.env.SLOT || 'blue'
     if (!process.env.SLOT) log('SLOT is not set: running as the blue slot (deploy/docker-compose.yml sets it)')
     if (slot !== 'blue' && slot !== 'green') throw new Error(`SLOT must be blue or green (got ${slot})`)
-    const id = (process.env.INDEXING_ID || process.env.SOURCE_ID || process.env.BUILD_ID || 'local').toLowerCase().slice(0, 12)
+    const id = indexingId(process.env, imageIndexingId()).slice(0, 12)
     if (!/^[0-9a-z]+$/.test(id)) throw new Error(`not an indexing id: ${id}`)
     schema = `rdctd_${slot}_${id}`
   }

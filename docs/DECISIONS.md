@@ -44,6 +44,7 @@ demektir. Parçaların nasıl bağlandığı: [ARCHITECTURE.md](ARCHITECTURE.md)
 | Konu | Karar |
 |---|---|
 | Yığın | Next.js 16, Tailwind 4, wagmi 3 / viem 2; Vercel'de. |
+| Arka uç | Indexer, API, keeper ve monitor Coolify'da tek Docker Compose uygulaması (`docker-compose.coolify.yml`, [deploy/coolify/README.md](../deploy/coolify/README.md)). Testnet mevcut Hetzner sunucusunda; **mainnet ayrı bir sunucuda** (2026-12-02). |
 | Bileşenler | chatcn (yalnızca ücretsiz olanlar) ve React Bits. |
 | Cüzdan | Harici cüzdanlar ve Base Account (passkey). |
 | Tasarım | chatcn'in kendi görsel dili (ai-sdk.dev çizgisi: Geist, nötr siyah-beyaz, sade yüzeyler), koyu ve açık. Arayüz chatcn ve React Bits bileşenlerinden kurulur. Sansür fikri yalnızca marka imzası olarak kalır (logo şeridi, gizli değerlerin şeridi). İlk denenen "sansürlü belge" kostümü ve elle çizilen taslaklar reddedildi (2026-12-02). Ballast'ın arayüzüne benzemez. |
