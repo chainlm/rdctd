@@ -49,6 +49,11 @@ token Inco'ya doğrudan sarıldı.
 resim yöntemi (128 px resmi zincire `data:` adresi olarak yazmak, ~7.800 karakter) sığmaz; resim ve metadata için IPFS
 (Pinata) gerekir.
 
+**Karar (2026-12-03): Pinata.** Launch'ta resim ve metadata JSON'u (name, symbol, description, image, external_url,
+tweet_url) Pinata'ya sabitlenir, token'a `ipfs://` bağlantısı yazılır. Anahtar (`PINATA_JWT`) yalnızca sunucuda durur.
+Ücretsiz plan 500 dosya (launch başına 2: ~250 launch) ve 1 GB; dolunca ücretli plana geçilir. Kendi sunucumuzda
+saklamak ve Filebase da değerlendirildi.
+
 ## Ürün
 
 | Konu | Karar |

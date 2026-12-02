@@ -11,11 +11,12 @@
 //   - transfers between encrypted balances carry an encrypted amount.
 // The call builders here return plain `{ address, abi, functionName, args, value }` objects for viem / wagmi
 // `writeContract`, or for a wallet batch (EIP-5792 `sendCalls`).
-import { erc20Abi, parseAbi, zeroAddress, type Address, type Hex } from 'viem'
+import { encodeAbiParameters, erc20Abi, parseAbi, zeroAddress, type Address, type Hex } from 'viem'
 import { shieldRouterAbi, swapRouterAbi } from './generated/abis.ts'
 import { launchPoolKey, quoteIsCurrency0 } from './launchpad.ts'
 import { NATIVE_QUOTE, TICK_SPACING } from './constants.ts'
 import type { LaunchpadDeployment } from './deployments.ts'
+import type { PoolKey } from './pool.ts'
 
 /** The wrapper factory: one confidential wrapper per ERC-20. */
 export const wrapperFactoryAbi = parseAbi([
@@ -91,31 +92,52 @@ export interface BuyAndShieldOptions {
   recipient: Address
   /** Unix seconds. */
   deadline: bigint | number
-  /** Optional 32-byte tag carried into the hook's `Trade` event. */
+  /** The pool to buy in. Default: our own launch pool of `token` and `quote`. A coin launched on Bankr passes
+   *  `bankrPoolKey(token, quote)` (./bankr.ts). */
+  poolKey?: PoolKey
+  /** Handed to the pool's hook as is. Default: for our own hook, its comment layout (word 0 unused, word 1
+   *  `comment`); for any other pool, empty (Bankr's hook reads its own format: `encodeHookData` of its SDK). */
+  hookData?: Hex
+  /** Optional 32-byte tag for our own hook's `Trade` event (ignored when `hookData` is given). */
   comment?: Hex
+  /** A pool quoted in WETH: pay in native ETH (sent as value, wrapped by the router; the default) or in WETH the
+   *  caller approved (false). */
+  payWithEth?: boolean
+  /** The chain's WETH, for `payWithEth` (Base: the OP Stack predeploy). */
+  weth?: Address
   tickSpacing?: number
 }
 
-/** Buy from the launch pool and wrap the whole output into `recipient`'s encrypted balance, in one transaction.
- *  The buyer never holds a public balance. The wrapper is created on the way if it does not exist. */
+const ZERO_WORD: Hex = `0x${'00'.repeat(32)}`
+const OP_STACK_WETH: Address = '0x4200000000000000000000000000000000000006'
+
+/** Buy from a pool and wrap the whole output into `recipient`'s encrypted balance, in one transaction. The buyer
+ *  never holds a public balance. The wrapper is created on the way if it does not exist. */
 export function buyAndShieldCall(d: ShieldDeployment, o: BuyAndShieldOptions) {
   const quote = o.quote ?? NATIVE_QUOTE
+  const poolKey = o.poolKey ?? launchPoolKey(o.token, quote, d.hook, o.tickSpacing ?? TICK_SPACING)
+  const ownHook = poolKey.hooks.toLowerCase() === d.hook.toLowerCase()
+  const hookData =
+    o.hookData ??
+    (ownHook ? encodeAbiParameters([{ type: 'address' }, { type: 'bytes32' }], [zeroAddress, o.comment ?? ZERO_WORD]) : '0x')
+  const weth = o.weth ?? OP_STACK_WETH
+  const paysEth = quote === NATIVE_QUOTE || (quote.toLowerCase() === weth.toLowerCase() && o.payWithEth !== false)
   return {
     address: d.shieldRouter,
     abi: shieldRouterAbi,
     functionName: 'buyAndShield',
     args: [
       {
-        poolKey: launchPoolKey(o.token, quote, d.hook, o.tickSpacing ?? TICK_SPACING),
+        poolKey,
         token: o.token,
         amountIn: o.amountIn,
         amountOutMinimum: o.amountOutMinimum,
         recipient: o.recipient,
         deadline: BigInt(o.deadline),
-        comment: o.comment ?? `0x${'00'.repeat(32)}`,
+        hookData,
       },
     ],
-    value: quote === NATIVE_QUOTE ? o.amountIn : 0n,
+    value: paysEth ? o.amountIn : 0n,
   } as const
 }
 

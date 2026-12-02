@@ -18,6 +18,7 @@
 // Off, as out of scope: referrers, extensions, scheduled starts, takeover. The launchpad is open (no signer).
 import type { Address } from 'viem'
 import type { Vanity } from '@bankr/launch-sdk'
+import type { PoolKey } from './pool.ts'
 
 type KnobChange = { min?: number | bigint; max?: number | bigint; default?: number | bigint }
 
@@ -92,3 +93,17 @@ export const RDCTD_QUOTES: Record<'base', { symbol: string; address: Address }[]
 
 /** The launchpad's branding link (name and logo for Bankr's index). */
 export const RDCTD_LAUNCHPAD_METADATA = 'https://rdctd.fun/launchpad.json'
+
+/** Bankr's Uniswap v4 hook on Base: every coin launched on any Bankr launchpad trades in a pool with it. */
+export const BANKR_HOOK: Address = '0xf8Df392d399aF9c1235B02e5df8c56fEdb7978Cc'
+/** Bankr's pools set their fee in the hook on every swap (Uniswap v4's dynamic-fee flag) and space ticks by 200. */
+export const BANKR_POOL_FEE = 0x800000
+export const BANKR_TICK_SPACING = 200
+export const BASE_WETH: Address = '0x4200000000000000000000000000000000000006'
+
+/** The pool of a coin launched on Bankr: the coin and its quote token (WETH unless the launch named another),
+ *  sorted by address. */
+export function bankrPoolKey(coin: Address, quote: Address = BASE_WETH): PoolKey {
+  const [currency0, currency1] = BigInt(quote) < BigInt(coin) ? [quote, coin] : [coin, quote]
+  return { currency0, currency1, fee: BANKR_POOL_FEE, tickSpacing: BANKR_TICK_SPACING, hooks: BANKR_HOOK }
+}

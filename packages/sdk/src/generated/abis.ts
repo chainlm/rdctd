@@ -9406,9 +9406,18 @@ export const shieldRouterAbi = [
         "name": "sanctionsList_",
         "type": "address",
         "internalType": "address"
+      },
+      {
+        "name": "weth_",
+        "type": "address",
+        "internalType": "address"
       }
     ],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "receive",
+    "stateMutability": "payable"
   },
   {
     "type": "function",
@@ -9477,9 +9486,9 @@ export const shieldRouterAbi = [
             "internalType": "uint256"
           },
           {
-            "name": "comment",
-            "type": "bytes32",
-            "internalType": "bytes32"
+            "name": "hookData",
+            "type": "bytes",
+            "internalType": "bytes"
           }
         ]
       }
@@ -9585,6 +9594,19 @@ export const shieldRouterAbi = [
       }
     ],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "weth",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "contract IWETH"
+      }
+    ],
+    "stateMutability": "view"
   },
   {
     "type": "function",

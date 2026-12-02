@@ -25,6 +25,12 @@ interface IConfidentialWrapper {
     function wrap(address to, uint256 amount) external returns (bytes32);
 }
 
+/// @notice Wrapped ether: what a pool quoted in WETH is paid in when the caller sends native ETH.
+interface IWETH {
+    function deposit() external payable;
+    function withdraw(uint256 amount) external;
+}
+
 /// @notice A sanctions list in the shape of the Chainalysis oracle.
 interface ISanctionsList {
     function isSanctioned(address addr) external view returns (bool);
@@ -41,8 +47,10 @@ interface ISanctionsList {
 ///      The payer and the recipient are screened against the sanctions list when one is configured. The wrapper
 ///      enforces its own blocklist on top; this router cannot weaken or replace that.
 ///      Selling is not routed here: unwrapping burns from the caller and needs a fresh attestation, so the holder
-///      unwraps to their own wallet and sells through the SwapRouter (two calls, or one batch from a smart account).
-///      `hookData` for the launch hook: word 0 is the payer (`msg.sender`), word 1 the trade comment.
+///      unwraps to their own wallet and sells through a swap router (two calls, or one batch from a smart account).
+///      Any Uniswap v4 pool works; the hook data is the caller's, passed through untouched, because each hook reads
+///      its own format (Bankr's hook: `encodeHookData` of its SDK, or empty). A pool quoted in WETH also takes native
+///      ETH: the router wraps exactly what the swap owes and sends any unspent ETH back.
 contract ShieldRouter is IUnlockCallback, ReentrancyGuardTransient {
     struct BuyParams {
         PoolKey poolKey;
@@ -51,14 +59,15 @@ contract ShieldRouter is IUnlockCallback, ReentrancyGuardTransient {
         uint256 amountOutMinimum;
         address recipient; // credited with the confidential balance
         uint256 deadline;
-        bytes32 comment;
+        bytes hookData; // handed to the pool's hook as is
     }
 
     struct Callback {
         PoolKey poolKey;
         bool zeroForOne;
         int256 amountSpecified;
-        address payer;
+        address payer; // who pays the input: the caller (ERC-20), or this router (native ETH, wrapped here)
+        bool wrapEth; // the input is WETH paid with the native ETH this call carried
         bytes hookData;
     }
 
@@ -83,19 +92,29 @@ contract ShieldRouter is IUnlockCallback, ReentrancyGuardTransient {
     IWrapperFactory public immutable wrapperFactory;
     /// @notice Zero switches the screening off (test networks without an oracle).
     ISanctionsList public immutable sanctionsList;
+    /// @notice The chain's wrapped ether. Zero: native ETH pays only pools quoted in native ETH.
+    IWETH public immutable weth;
 
-    constructor(IPoolManager poolManager_, address wrapperFactory_, address sanctionsList_) {
+    constructor(IPoolManager poolManager_, address wrapperFactory_, address sanctionsList_, address weth_) {
         if (address(poolManager_).code.length == 0) revert NotPoolManager();
         if (wrapperFactory_.code.length == 0) revert NotContract();
         if (sanctionsList_ != address(0) && sanctionsList_.code.length == 0) revert NotContract();
+        if (weth_ != address(0) && weth_.code.length == 0) revert NotContract();
         poolManager = poolManager_;
         wrapperFactory = IWrapperFactory(wrapperFactory_);
         sanctionsList = ISanctionsList(sanctionsList_);
+        weth = IWETH(weth_);
+    }
+
+    /// @dev The unspent part of a native ETH budget, unwrapped when it was wrapped for a WETH pool.
+    receive() external payable {
+        if (msg.sender != address(weth)) revert InvalidValue(0, msg.value);
     }
 
     /// @notice Spends exactly `amountIn` of the pool's other currency for at least `amountOutMinimum` of `token` and
-    ///         wraps all of it into `recipient`'s confidential balance. Native input: `msg.value == amountIn`;
-    ///         ERC-20 input: `msg.value == 0` and the caller has approved this router.
+    ///         wraps all of it into `recipient`'s confidential balance. Native input, or WETH input paid in ETH:
+    ///         `msg.value == amountIn`. Any other ERC-20 input (WETH included): `msg.value == 0` and the caller has
+    ///         approved this router.
     function buyAndShield(BuyParams calldata p) external payable nonReentrant returns (uint256 amountOut) {
         if (block.timestamp > p.deadline) revert DeadlinePassed();
         if (p.amountIn == 0) revert ZeroAmount();
@@ -110,7 +129,9 @@ contract ShieldRouter is IUnlockCallback, ReentrancyGuardTransient {
         // buying the token: the other currency goes in
         bool zeroForOne = !tokenIs0;
         Currency input = zeroForOne ? p.poolKey.currency0 : p.poolKey.currency1;
-        uint256 expected = input.isAddressZero() ? p.amountIn : 0;
+        // ETH pays a native pool, or a WETH pool when it comes with the call; anything else is pulled from the caller
+        bool wrapEth = msg.value != 0 && address(weth) != address(0) && Currency.unwrap(input) == address(weth);
+        uint256 expected = input.isAddressZero() || wrapEth ? p.amountIn : 0;
         if (msg.value != expected) revert InvalidValue(expected, msg.value);
 
         uint256 before = SafeTransferLib.balanceOf(p.token, address(this));
@@ -120,8 +141,9 @@ contract ShieldRouter is IUnlockCallback, ReentrancyGuardTransient {
                     poolKey: p.poolKey,
                     zeroForOne: zeroForOne,
                     amountSpecified: -_toInt256(p.amountIn),
-                    payer: msg.sender,
-                    hookData: abi.encode(msg.sender, p.comment)
+                    payer: wrapEth ? address(this) : msg.sender,
+                    wrapEth: wrapEth,
+                    hookData: p.hookData
                 })
             )
         );
@@ -130,8 +152,9 @@ contract ShieldRouter is IUnlockCallback, ReentrancyGuardTransient {
         amountOut = SafeTransferLib.balanceOf(p.token, address(this)) - before;
         if (amountOut > taken) revert UnexpectedDelta();
         if (amountOut < p.amountOutMinimum) revert TooLittleReceived(p.amountOutMinimum, amountOut);
-        // a pool that took less than the native budget: the rest goes back
-        if (input.isAddressZero() && msg.value != amountIn) {
+        // a pool that took less than the native budget: the rest goes back, as ETH (only what the swap owed was
+        // wrapped, so a WETH pool's rest is still ETH here)
+        if ((input.isAddressZero() || wrapEth) && msg.value != amountIn) {
             SafeTransferLib.safeTransferETH(msg.sender, msg.value - amountIn);
         }
         _wrap(p.token, msg.sender, p.recipient, amountOut);
@@ -187,6 +210,12 @@ contract ShieldRouter is IUnlockCallback, ReentrancyGuardTransient {
         if (amountIn != 0) {
             if (input.isAddressZero()) {
                 poolManager.settle{value: amountIn}();
+            } else if (d.wrapEth) {
+                // exactly what the swap owes, from the ETH this call carried
+                weth.deposit{value: amountIn}();
+                poolManager.sync(input);
+                SafeTransferLib.safeTransfer(address(weth), address(poolManager), amountIn);
+                poolManager.settle();
             } else {
                 poolManager.sync(input);
                 SafeTransferLib.safeTransferFrom(Currency.unwrap(input), d.payer, address(poolManager), amountIn);

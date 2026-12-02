@@ -14,6 +14,7 @@ import {IDividend} from "../../src/launchpad/interfaces/IDividend.sol";
 import {ShieldRouter} from "../../src/launchpad/periphery/ShieldRouter.sol";
 import {MockWrapperFactory, MockWrapper, MockSanctions} from "../mocks/MockInco.sol";
 import {ERC20Mock} from "../mocks/ERC20Mock.sol";
+import {WETH} from "solady/tokens/WETH.sol";
 
 /// @notice ShieldRouter: buy in the launch pool and wrap the output into the buyer's confidential balance, wrap
 ///         tokens already held, the sanctions screening, and how the shared vault sits in the dividend tracker.
@@ -29,7 +30,7 @@ contract ShieldRouterTest is LaunchBase {
         super.setUp();
         wrappers = new MockWrapperFactory(vault);
         sanctions = new MockSanctions();
-        router = new ShieldRouter(poolManager, address(wrappers), address(sanctions));
+        router = new ShieldRouter(poolManager, address(wrappers), address(sanctions), address(0));
     }
 
     function _buy(PoolKey memory k, address token, uint256 amountIn, address recipient)
@@ -44,7 +45,7 @@ contract ShieldRouterTest is LaunchBase {
             amountOutMinimum: 1,
             recipient: recipient,
             deadline: block.timestamp + 1,
-            comment: bytes32("shield")
+            hookData: abi.encode(address(0), bytes32("shield"))
         });
     }
 
@@ -52,13 +53,15 @@ contract ShieldRouterTest is LaunchBase {
 
     function test_constructor_rejectsNonContracts() public {
         vm.expectRevert(ShieldRouter.NotPoolManager.selector);
-        new ShieldRouter(IPoolManager(makeAddr("no pm")), address(wrappers), address(sanctions));
+        new ShieldRouter(IPoolManager(makeAddr("no pm")), address(wrappers), address(sanctions), address(0));
         vm.expectRevert(ShieldRouter.NotContract.selector);
-        new ShieldRouter(poolManager, makeAddr("no factory"), address(sanctions));
+        new ShieldRouter(poolManager, makeAddr("no factory"), address(sanctions), address(0));
         vm.expectRevert(ShieldRouter.NotContract.selector);
-        new ShieldRouter(poolManager, address(wrappers), makeAddr("no list"));
+        new ShieldRouter(poolManager, address(wrappers), makeAddr("no list"), address(0));
+        vm.expectRevert(ShieldRouter.NotContract.selector);
+        new ShieldRouter(poolManager, address(wrappers), address(sanctions), makeAddr("no weth"));
         // zero switches the screening off
-        ShieldRouter open = new ShieldRouter(poolManager, address(wrappers), address(0));
+        ShieldRouter open = new ShieldRouter(poolManager, address(wrappers), address(0), address(0));
         assertEq(address(open.sanctionsList()), address(0));
     }
 
@@ -119,7 +122,7 @@ contract ShieldRouterTest is LaunchBase {
         vm.recordLogs();
         vm.prank(trader1);
         router.buyAndShield{value: 1 ether}(_buy(k, t, 1 ether, trader2));
-        // the hook's Trade event carries the router as executor and the comment from word 1 of hookData
+        // the caller's hook data reaches the hook untouched: its Trade event carries the comment from word 1
         (bool found, bytes32 comment) = _tradeComment();
         assertTrue(found);
         assertEq(comment, bytes32("shield"));
@@ -256,7 +259,7 @@ contract ShieldRouterTest is LaunchBase {
     }
 
     function test_sanctions_offWhenNoList() public {
-        ShieldRouter open = new ShieldRouter(poolManager, address(wrappers), address(0));
+        ShieldRouter open = new ShieldRouter(poolManager, address(wrappers), address(0), address(0));
         (address t,, PoolKey memory k) = launchDefault(creatorA, NATIVE);
         sanctions.set(trader1, true);
         vm.prank(trader1);
@@ -315,6 +318,75 @@ contract ShieldRouterTest is LaunchBase {
     }
 
     // ---------------------------------------------------------------- fuzz
+
+    // ---------------------------------------------------------------- pools quoted in WETH (Bankr's)
+
+    /// @dev A WETH etched at an address after every token (like quote18), registered as a quote, and a router that
+    ///      knows it.
+    function _wethSetup() internal returns (address w, ShieldRouter r) {
+        w = address(uint160(type(uint160).max) - 0xeeee);
+        vm.etch(w, address(new WETH()).code);
+        factory.registerQuote(w, ETH_START_TICK);
+        r = new ShieldRouter(poolManager, address(wrappers), address(sanctions), w);
+    }
+
+    function test_buyAndShield_wethPool_paidInEth() public {
+        (address w, ShieldRouter r) = _wethSetup();
+        (address t,, PoolKey memory k) = launchDefault(creatorA, w);
+        uint256 ethBefore = trader1.balance;
+        vm.prank(trader1);
+        uint256 out = r.buyAndShield{value: 1 ether}(_buy(k, t, 1 ether, trader2));
+        assertGt(out, 0);
+        assertEq(MockWrapper(wrappers.getWrapper(t)).wrappedOf(trader2), out, "all of it wrapped for the recipient");
+        assertEq(ethBefore - trader1.balance, 1 ether, "exactly the budget spent");
+        assertEq(address(r).balance, 0, "no ETH rests");
+        assertEq(IERC20(w).balanceOf(address(r)), 0, "no WETH rests");
+        assertEq(IERC20(t).balanceOf(address(r)), 0, "no token rests");
+    }
+
+    function test_buyAndShield_wethPool_paidInWeth() public {
+        (address w, ShieldRouter r) = _wethSetup();
+        (address t,, PoolKey memory k) = launchDefault(creatorA, w);
+        vm.startPrank(trader1);
+        WETH(payable(w)).deposit{value: 1 ether}();
+        IERC20(w).approve(address(r), 1 ether);
+        uint256 out = r.buyAndShield(_buy(k, t, 1 ether, trader1));
+        vm.stopPrank();
+        assertEq(MockWrapper(wrappers.getWrapper(t)).wrappedOf(trader1), out);
+        assertEq(IERC20(w).balanceOf(trader1), 0, "exactly the input was pulled");
+        assertEq(IERC20(w).balanceOf(address(r)), 0);
+    }
+
+    function test_buyAndShield_wethPool_sameOutputEitherWay() public {
+        (address w, ShieldRouter r) = _wethSetup();
+        (address t1,, PoolKey memory k1) = launchDefault(creatorA, w);
+        (address t2,, PoolKey memory k2) = launchDefault(creatorB, w);
+        vm.prank(trader1);
+        uint256 viaEth = r.buyAndShield{value: 1 ether}(_buy(k1, t1, 1 ether, trader1));
+        vm.startPrank(trader2);
+        WETH(payable(w)).deposit{value: 1 ether}();
+        IERC20(w).approve(address(r), 1 ether);
+        uint256 viaWeth = r.buyAndShield(_buy(k2, t2, 1 ether, trader2));
+        vm.stopPrank();
+        assertEq(viaEth, viaWeth, "paying in ETH changes nothing but the wrapping");
+    }
+
+    function test_buyAndShield_wethPool_rejections() public {
+        (address w, ShieldRouter r) = _wethSetup();
+        (address t,, PoolKey memory k) = launchDefault(creatorA, w);
+        // ETH that does not match the budget
+        vm.prank(trader1);
+        vm.expectRevert(abi.encodeWithSelector(ShieldRouter.InvalidValue.selector, 1 ether, 0.5 ether));
+        r.buyAndShield{value: 0.5 ether}(_buy(k, t, 1 ether, trader1));
+        // a router that does not know WETH takes no ETH for a WETH pool
+        vm.prank(trader1);
+        vm.expectRevert(abi.encodeWithSelector(ShieldRouter.InvalidValue.selector, 0, 1 ether));
+        router.buyAndShield{value: 1 ether}(_buy(k, t, 1 ether, trader1));
+        // nobody but WETH sends it ETH
+        vm.prank(trader1);
+        (bool ok,) = address(r).call{value: 1}("");
+        assertFalse(ok, "plain ETH refused");
+    }
 
     function testFuzz_buyAndShield_nothingRests(uint256 amountIn) public {
         amountIn = bound(amountIn, 1e12, 50 ether);

@@ -125,7 +125,8 @@ contract DeployLaunchpad is Script, DeployProductionRules {
         // the shield router needs the wrapper factory: skipped on a bare anvil without one
         address shieldRouter;
         if (wrapperFactory != address(0)) {
-            shieldRouter = address(new ShieldRouter(pm, wrapperFactory, sanctionsOracle));
+            // WETH is the OP Stack predeploy on Base and Base Sepolia; a bare anvil has none
+            shieldRouter = address(new ShieldRouter(pm, wrapperFactory, sanctionsOracle, local ? address(0) : WETH));
         }
         vm.stopBroadcast();
 

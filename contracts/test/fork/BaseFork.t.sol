@@ -53,7 +53,7 @@ contract BaseForkTest is Test, LaunchDeployLib {
         cfg.genesisSymbol = "GENESIS";
         cfg.launchEnabled = true;
         d = _deployLaunchpad(cfg, address(this), address(this));
-        shieldRouter = new ShieldRouter(IPoolManager(POOL_MANAGER), WRAPPER_FACTORY, SANCTIONS);
+        shieldRouter = new ShieldRouter(IPoolManager(POOL_MANAGER), WRAPPER_FACTORY, SANCTIONS, WETH);
         vm.deal(creator, 10 ether);
         vm.deal(alice, 10 ether);
         vm.deal(bob, 10 ether);
@@ -101,7 +101,7 @@ contract BaseForkTest is Test, LaunchDeployLib {
                 amountOutMinimum: 1,
                 recipient: buyer,
                 deadline: block.timestamp + 60,
-                comment: bytes32(0)
+                hookData: ""
             })
         );
     }

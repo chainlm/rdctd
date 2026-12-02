@@ -13,7 +13,10 @@ import {
   wrapperFactoryAbi,
   type UnwrapProof,
 } from './shield.ts'
+import { bankrPoolKey } from './bankr.ts'
+import { poolIdOf } from './pool.ts'
 import { shieldRouterAbi, swapRouterAbi } from './generated/abis.ts'
+
 
 const a = (n: number) => `0x${n.toString(16).padStart(40, '0')}` as Address
 const HOOK = '0x2222222222222222222222222222222222222acc' as Address
@@ -50,7 +53,8 @@ test('buyAndShield: ETH input is sent as value, the pool key is the launch pool'
   const [p] = c.args
   assert.deepEqual(p.poolKey, { currency0: zeroAddress, currency1: TOKEN, fee: 0, tickSpacing: 200, hooks: HOOK })
   assert.equal(p.deadline, 1_900_000_000n)
-  assert.equal(p.comment, ZERO32)
+  // our own hook: its comment layout, word 1 the comment
+  assert.equal(p.hookData, `0x${'00'.repeat(32)}${ZERO32.slice(2)}`)
   const data = encodeFunctionData(c)
   assert.equal(decodeFunctionData({ abi: shieldRouterAbi, data }).functionName, 'buyAndShield')
 })
@@ -59,7 +63,22 @@ test('buyAndShield: an ERC-20 quote sends no value and sorts the pool by address
   const c = buyAndShieldCall(d, { token: TOKEN, quote: USDC, amountIn: 5_000_000n, amountOutMinimum: 1n, recipient: a(9), deadline: 1n, comment: `0x${'ab'.repeat(32)}` })
   assert.equal(c.value, 0n)
   assert.deepEqual(c.args[0].poolKey, { currency0: TOKEN, currency1: USDC, fee: 0, tickSpacing: 200, hooks: HOOK })
-  assert.equal(c.args[0].comment, `0x${'ab'.repeat(32)}`)
+  assert.equal(c.args[0].hookData, `0x${'00'.repeat(32)}${'ab'.repeat(32)}`)
+})
+
+test('buyAndShield on Bankr: its pool, empty hook data, WETH paid in ETH unless told otherwise', () => {
+  const WETH = '0x4200000000000000000000000000000000000006' as Address
+  const coin = '0x2fABDb1EC4366635Ea446aB615428A1A868Ce35D' as Address
+  const key = bankrPoolKey(coin)
+  // the pool of bunnyIP on Base, by the id in Bankr's launch index (the fork test checks the same key on chain)
+  assert.deepEqual(key, { currency0: coin, currency1: WETH, fee: 0x800000, tickSpacing: 200, hooks: '0xf8Df392d399aF9c1235B02e5df8c56fEdb7978Cc' })
+  assert.equal(poolIdOf(key), '0x70fb69c0fa226eac3c39d9bdb38eee25258feb3d474ff53cd14b0ff1668b4e82')
+  const eth = buyAndShieldCall(d, { token: coin, quote: WETH, poolKey: key, amountIn: 5n, amountOutMinimum: 1n, recipient: a(9), deadline: 1n })
+  assert.equal(eth.value, 5n)
+  assert.equal(eth.args[0].hookData, '0x')
+  const weth = buyAndShieldCall(d, { token: coin, quote: WETH, poolKey: key, amountIn: 5n, amountOutMinimum: 1n, recipient: a(9), deadline: 1n, payWithEth: false })
+  assert.equal(weth.value, 0n)
+  encodeFunctionData(eth)
 })
 
 test('shield, ensureWrapper, approve and unwrap encode', () => {
