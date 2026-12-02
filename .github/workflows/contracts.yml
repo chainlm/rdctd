@@ -1,0 +1,44 @@
+# Contract checks, on their own so a change to the apps does not wait for forge. Runs only when something under
+# contracts/ changes. The compiler output is cached between runs (forge rebuilds only what changed).
+name: contracts
+
+on:
+  push:
+    branches: [main]
+    paths: ['contracts/**', '.github/workflows/contracts.yml']
+  pull_request:
+    paths: ['contracts/**', '.github/workflows/contracts.yml']
+
+concurrency:
+  group: contracts-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    env:
+      FORK_RPC_URL: ${{ secrets.FORK_RPC_URL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: foundry-rs/foundry-toolchain@v1
+      - uses: actions/cache@v4
+        with:
+          path: |
+            contracts/cache
+            contracts/out
+          key: forge-${{ hashFiles('contracts/foundry.toml', 'contracts/src/**', 'contracts/test/**', 'contracts/script/**') }}
+          restore-keys: forge-
+      - name: Format
+        working-directory: contracts
+        run: forge fmt --check
+      - name: Test
+        working-directory: contracts
+        run: forge test -vvv
+        env:
+          FOUNDRY_PROFILE: ci
+      - name: Fork tests (only with a FORK_RPC_URL secret)
+        if: env.FORK_RPC_URL != ''
+        working-directory: contracts
+        run: forge test --match-path "test/fork/*" -vvv

@@ -1,0 +1,31 @@
+# Docker build context for the three images (.github/workflows/images.yml): sources only. Dependencies are installed
+# inside the image (indexer, xbot) or come prebuilt in apps/web/.next/standalone (web), never from the working tree.
+# The workspace's node_modules and dist folders are listed one by one: `**/node_modules` or `**/dist` would also strip
+# the dependencies inside the standalone output (next/dist among them) and the web server would not start.
+.git
+node_modules
+apps/indexer/node_modules
+apps/web/node_modules
+apps/xbot/node_modules
+apps/keeper/node_modules
+packages/sdk/node_modules
+contracts/node_modules
+apps/web/.next/cache
+apps/web/.next/server
+apps/web/.next/types
+apps/web/.next/dev
+**/.turbo
+packages/sdk/dist
+apps/indexer/dist
+apps/xbot/dist
+**/*.tsbuildinfo
+contracts/out
+contracts/cache
+contracts/lib
+contracts/broadcast
+contracts/.solidity-auditor
+brand
+docs
+deploy
+handoff
+.env*

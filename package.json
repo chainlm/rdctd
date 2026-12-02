@@ -1,0 +1,42 @@
+{
+  "name": "ballast",
+  "private": true,
+  "packageManager": "pnpm@10.33.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "typecheck": "turbo run typecheck",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "contracts:build": "cd contracts && forge build",
+    "contracts:test": "cd contracts && forge test",
+    "abis": "pnpm --filter @ballast/sdk gen:abis",
+    "format": "prettier --write \"**/*.{ts,tsx,json,md,css}\" --ignore-path .gitignore"
+  },
+  "devDependencies": {
+    "prettier": "3.9.9",
+    "turbo": "2.11.4",
+    "typescript": "5.9.3"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ],
+    "ignoredBuiltDependencies": [
+      "bufferutil",
+      "keccak",
+      "utf-8-validate"
+    ],
+    "overrides": {
+      "@base-org/account": "2.2.0",
+      "@hono/node-server": "1.19.15",
+      "ws@>=8.0.0 <8.21.0": "8.21.0"
+    },
+    "patchedDependencies": {
+      "ponder@0.17.12": "patches/ponder@0.17.12.patch"
+    }
+  }
+}

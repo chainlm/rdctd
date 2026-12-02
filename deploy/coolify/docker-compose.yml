@@ -1,0 +1,361 @@
+# Ballast launchpad on the Hetzner server, as one Coolify "Docker Compose" resource: its own Postgres, the public REST
+# API, two indexer slots (blue and green), the web app, the X launch bot (apps/xbot) and, behind the `keeper` profile,
+# the opening-price keeper (apps/keeper). Images come from GitHub Container Registry (.github/workflows/images.yml);
+# nothing is built on the server. Coolify stores this file's content: after a change here, paste the new file into the
+# resource once.
+#
+# Indexer and API (deploy/coolify/README.md, "Indexer: mavi/yeşil"): the indexer image runs in three containers. Each
+# slot (`indexer-blue`, `indexer-green`) indexes into its own schema ballast_<slot>_<indexing id>; the live one keeps the
+# views schema `ballast_live` pointed at its schema. The `api` container serves ballast_live (`ponder serve`) and
+# carries the API domain; it never indexes, so it restarts in seconds and keeps serving while a slot restarts or a new
+# slot backfills. Normally one slot runs and the other idles (INDEXER_<SLOT>_ON=0: the container only sleeps). The
+# deploy workflow sets INDEXER_<SLOT>_TAG / _ON through Coolify's API and starts, stops and recreates single
+# containers; nothing is ever all restarted on a release.
+#
+# One file for both networks. With none of the network variables set it runs GIWA Sepolia exactly as before; GIWA
+# mainnet is the same file with the variables below set (deploy/coolify/README.md has the table and the order). The web
+# image is built for one network (its NEXT_PUBLIC_* values come from the repository's Actions variables), so the
+# Coolify variables and the Actions variables must name the same network.
+#
+# Memory: the server is shared, so every service has a hard limit. Steady state is one indexing slot (the idle one
+# uses a few MB): ~1.66 GB at the limits without the keeper, roughly half of that in use. While a new slot backfills
+# (minutes, up to the deploy workflow's hour) the second slot adds up to 448 MB. Ports: nothing is published on the
+# host; Coolify's proxy reaches the web and the API through the domains set on them in the panel (ballast.exchange →
+# web:3000, api.ballast.exchange → api:42069). Everything else talks over the compose network.
+#
+# Variables (set in the Coolify resource; the secret ones by the owner only). Unset = the default in brackets.
+#   POSTGRES_PASSWORD   the project's own database password (secret)
+#   PINATA_JWT          IPFS pinning for the site's and the bot's image uploads (secret)
+#   X_CONSUMER_KEY, X_CONSUMER_SECRET, X_ACCESS_TOKEN, X_ACCESS_TOKEN_SECRET  the bot's X app (secret); X_BEARER_TOKEN optional
+#   ANTHROPIC_API_KEY   the bot's post parser (secret)
+#   PRIVY_APP_ID, PRIVY_APP_SECRET  embedded wallets for X users (secret)
+#   XBOT_PRIVATE_KEY    the bot's launch wallet (secret); XBOT_ENABLED [0], XBOT_DRY_RUN [1]
+#   XBOT_INTERNAL_TOKEN shared secret between the site and the bot's internal port (secret, optional; same value is
+#                       given to both services; unset = no check, as before)
+#   ADMIN_SESSION_SECRET  signs the owner console's session cookie (secret, 32+ characters; unset = a random one per
+#                       start, so owner sessions end at every restart)
+#   NEXT_PUBLIC_SITE_URL is a build-time value (GitHub Actions variable): the owner console's sign-in message names it
+#   IMAGE_TAG           which image the api, web, bot and keeper run: main [default] or sha-<commit>
+#   Indexer slots (written by the deploy workflow; by hand only for a rollback, deploy/coolify/README.md):
+#   INDEXER_BLUE_TAG, INDEXER_GREEN_TAG [main]  the slot's image: idx-<indexing id> (moves to the newest image with
+#                       the same indexing id) or sha-<commit>
+#   INDEXER_BLUE_ON [1], INDEXER_GREEN_ON [0]   1 = the slot indexes, 0 = it idles (a full restart starts it idle)
+#   Network (one switch for all services):
+#   LAUNCHPAD_NETWORK   giwa-sepolia [default] | giwa: the indexer's PONDER_CHAIN and the bot's and keeper's network
+#   GIWA_CHAIN_ID, GIWA_EXPLORER_URL  mainnet only (required there): the indexer, the bot (CHAIN_ID, EXPLORER_URL), the keeper
+#   GIWA_SEPOLIA_RPC_URL [https://sepolia-rpc.giwa.io] / GIWA_RPC_URL (mainnet, required)  the indexer's RPC: a
+#                       comma-separated ordered list, free public endpoint first, paid one behind it
+#   RPC_URL [https://sepolia-rpc.giwa.io]  the bot's and its monitor's RPC: a comma-separated ordered list like the
+#                       indexer's (paid endpoint first, the public one behind it; the next only while the first fails);
+#                       KEEPER_RPC_URL [same default] the keeper's (still one URL)
+#   XRESOLVE_MAX_PER_HOUR [600], XRESOLVE_MAX_PER_CALLER_HOUR [20]  handle lookups that reach X (all / per visitor)
+#   SITE_URL [https://ballast.exchange]    the token links in the bot's replies
+#   Indexer tuning: POLL_MS [500], RPC_MAX_RPS [20], RATE_LIMIT_PER_MIN [1200] (the API's per-client limit). CORS is
+#                   always "*" (public data, shared CDN cache). Ponder's /metrics, /status and /ready are blocked at
+#                   Cloudflare, not here (deploy/coolify/README.md). PONDER_SCHEMA is for local runs only (it would put
+#                   both slots on one schema).
+#   Bot limits and spend: XBOT_MAX_PER_AUTHOR_DAILY, XBOT_MAX_PER_HOUR, XBOT_MAX_QUEUE_MINUTES, XBOT_GAS_GIFT_WEI,
+#                   XBOT_DAILY_BUDGET_WEI [0.1 ETH], XBOT_MIN_BALANCE_WEI [0.0015 ETH] (apps/xbot/README.md)
+#   Airdrop points (in the xbot service; apps/xbot/README.md "Airdrop points"): POINTS_SEASON0_START, POINTS_SEASON0_END,
+#                   POINTS_SEASON1_START (ISO; empty = not started; POST /points/admin/season overrides them),
+#                   POINTS_ADMIN_TOKEN (secret; the admin routes' bearer, else XBOT_INTERNAL_TOKEN), POINTS_EXCLUDED
+#                   (team/keeper wallets), POINTS_ENABLED [1], ALERT_WEBHOOK_URL
+#   Builder program (in the xbot service; apps/xbot/README.md "Builder program"): BUILDERS_ENABLED [1]; uses the
+#                   points' views schema and POINTS_ADMIN_TOKEN. Rates and the weekly cap are settings in the admin view.
+#   Keeper (profile `keeper`; started only with COMPOSE_PROFILES=keeper): KEEPER_PRIVATE_KEY (secret; unset = idle),
+#                   KEEPER_DRY_RUN [1], KEEPER_* and L1_RPC_URLS, ALERT_WEBHOOK_URL (apps/keeper)
+#   Alerts: ALERT_WEBHOOK_URL (secret: the URL is the credential; https, one JSON POST {text, content}: Slack, Discord,
+#                   a generic receiver; Telegram per apps/xbot/README.md) is shared by the keeper and the monitor in xbot.
+#                   Monitor: MONITOR_ENABLED [1], MONITOR_DRY_RUN [0], MONITOR_EXPECTED_OWNER [deployment admin],
+#                   MONITOR_EXPECTED_UPDATER [deployment priceUpdater], MONITOR_EXPECTED_TREASURY [deployment treasury],
+#                   MONITOR_TRUSTED_SENDERS, MONITOR_FROM_BLOCK (first start only; `deploy` on mainnet day),
+#                   MONITOR_CHECKS, MONITOR_HEARTBEAT_URL and the thresholds (apps/xbot/README.md, "Monitor")
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    mem_limit: 384m
+    # a small instance: the whole index is a few tens of MB (the sync cache grows; 384m keeps headroom). Connections:
+    # each Ponder process opens up to 30 (lazily; idle ones close), and during a slot switch three run (api + two
+    # slots), plus the web app's and the bot's pools
+    command: ['postgres', '-c', 'shared_buffers=48MB', '-c', 'max_connections=120', '-c', 'work_mem=4MB']
+    environment:
+      POSTGRES_DB: ballast
+      POSTGRES_USER: ballast
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ballast-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ballast -d ballast']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    logging: &logging
+      driver: json-file
+      options: { max-size: '10m', max-file: '3' }
+
+  # The public REST API (apps/indexer/src/api): `ponder serve` on the views schema ballast_live, which the live slot
+  # keeps pointed at its own schema. Starts in about a second; if ballast_live does not exist yet it is created from the
+  # newest finished index (the first start after the move from the single indexer). Carries api.ballast.exchange.
+  api:
+    image: ghcr.io/dnebayis/ballast-indexer:${IMAGE_TAG:-main}
+    pull_policy: always
+    restart: unless-stopped
+    # ~140 MB RSS measured (Node + the compiled API) plus the response cache (48 MB cap)
+    mem_limit: 256m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ROLE: api
+      DATABASE_URL: postgres://ballast:${POSTGRES_PASSWORD}@postgres:5432/ballast
+      PONDER_CHAIN: ${LAUNCHPAD_NETWORK:-giwa-sepolia}
+      GIWA_CHAIN_ID: ${GIWA_CHAIN_ID:-}
+      GIWA_EXPLORER_URL: ${GIWA_EXPLORER_URL:-}
+      # ordered lists (comma separated): the first endpoint that answers is used, the next only while it fails
+      GIWA_SEPOLIA_RPC_URL: ${GIWA_SEPOLIA_RPC_URL:-https://sepolia-rpc.giwa.io}
+      GIWA_RPC_URL: ${GIWA_RPC_URL:-}
+      # explicit defaults: an empty value would read as 0 here
+      POLL_MS: ${POLL_MS:-500}
+      RPC_MAX_RPS: ${RPC_MAX_RPS:-20}
+      # extra quote price sources, JSON by address (apps/indexer/src/quotes.ts); changing it needs a restart, no re-index
+      QUOTE_PRICES: ${QUOTE_PRICES:-}
+      RATE_LIMIT_PER_MIN: ${RATE_LIMIT_PER_MIN:-1200}
+      PORT: '42069'
+    expose:
+      - '42069'
+    # /health: the proxy only routes to a healthy container, so a recreated api gets traffic within ~2 s of listening
+    # (start_interval, Docker Engine 25+). Not /ready: it reads the live slot's flag, which a slot's restart clears
+    # for a few seconds while the API can serve perfectly well.
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:42069/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+    logging: *logging
+
+  # Indexer slots. Same image and settings, SLOT and the two switches differ. Ponder's own server listens inside the
+  # container (healthcheck, /status for nobody else); no domain, nothing routes here.
+  indexer-blue:
+    image: ghcr.io/dnebayis/ballast-indexer:${INDEXER_BLUE_TAG:-main}
+    pull_policy: always
+    restart: unless-stopped
+    # ~190 MB RSS measured once caught up; a backfill from the start block holds more in Ponder's indexing cache
+    mem_limit: 448m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ROLE: indexer
+      SLOT: blue
+      INDEXER_ON: ${INDEXER_BLUE_ON:-1}
+      DATABASE_URL: postgres://ballast:${POSTGRES_PASSWORD}@postgres:5432/ballast
+      PONDER_CHAIN: ${LAUNCHPAD_NETWORK:-giwa-sepolia}
+      GIWA_CHAIN_ID: ${GIWA_CHAIN_ID:-}
+      GIWA_EXPLORER_URL: ${GIWA_EXPLORER_URL:-}
+      GIWA_SEPOLIA_RPC_URL: ${GIWA_SEPOLIA_RPC_URL:-https://sepolia-rpc.giwa.io}
+      GIWA_RPC_URL: ${GIWA_RPC_URL:-}
+      POLL_MS: ${POLL_MS:-500}
+      RPC_MAX_RPS: ${RPC_MAX_RPS:-20}
+      # extra quote price sources, JSON by address (apps/indexer/src/quotes.ts); changing it needs a restart, no re-index
+      QUOTE_PRICES: ${QUOTE_PRICES:-}
+      PORT: '42069'
+    # liveness only (an idle slot is healthy by its marker); readiness is the views swap the deploy workflow watches
+    healthcheck: &slot-health
+      test: ['CMD', 'node', '-e', "require('fs').existsSync('/tmp/idle')?process.exit(0):fetch('http://127.0.0.1:42069/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 4
+      start_period: 120s
+    logging: *logging
+
+  indexer-green:
+    image: ghcr.io/dnebayis/ballast-indexer:${INDEXER_GREEN_TAG:-main}
+    pull_policy: always
+    restart: unless-stopped
+    mem_limit: 448m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ROLE: indexer
+      SLOT: green
+      INDEXER_ON: ${INDEXER_GREEN_ON:-0}
+      DATABASE_URL: postgres://ballast:${POSTGRES_PASSWORD}@postgres:5432/ballast
+      PONDER_CHAIN: ${LAUNCHPAD_NETWORK:-giwa-sepolia}
+      GIWA_CHAIN_ID: ${GIWA_CHAIN_ID:-}
+      GIWA_EXPLORER_URL: ${GIWA_EXPLORER_URL:-}
+      GIWA_SEPOLIA_RPC_URL: ${GIWA_SEPOLIA_RPC_URL:-https://sepolia-rpc.giwa.io}
+      GIWA_RPC_URL: ${GIWA_RPC_URL:-}
+      POLL_MS: ${POLL_MS:-500}
+      RPC_MAX_RPS: ${RPC_MAX_RPS:-20}
+      # extra quote price sources, JSON by address (apps/indexer/src/quotes.ts); changing it needs a restart, no re-index
+      QUOTE_PRICES: ${QUOTE_PRICES:-}
+      PORT: '42069'
+    healthcheck: *slot-health
+    logging: *logging
+
+  web:
+    image: ghcr.io/dnebayis/ballast-web:${IMAGE_TAG:-main}
+    pull_policy: always
+    restart: unless-stopped
+    mem_limit: 384m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # feedback and the service-run table live in the same database, schema ballast_app
+      DATABASE_URL: postgres://ballast:${POSTGRES_PASSWORD}@postgres:5432/ballast
+      PINATA_JWT: ${PINATA_JWT}
+      # server-side reads of the API go over the compose network, not out through Cloudflare and back
+      INDEXER_INTERNAL_URL: http://api:42069
+      # the bot's internal port resolves an X handle to its wallet for "fees to an X account" (the app's default)
+      XBOT_URL: http://xbot:8080
+      XBOT_INTERNAL_TOKEN: ${XBOT_INTERNAL_TOKEN:-}
+      # owner console sessions (HttpOnly cookie, 2 h): HMAC key, 32+ characters
+      ADMIN_SESSION_SECRET: ${ADMIN_SESSION_SECRET:-}
+      # the airdrop admin view's bearer to the bot's /points/admin/* (same value as the xbot service; server only)
+      POINTS_ADMIN_TOKEN: ${POINTS_ADMIN_TOKEN:-}
+      PORT: '3000'
+    expose:
+      - '3000'
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:3000/robots.txt').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging: *logging
+
+  xbot:
+    image: ghcr.io/dnebayis/ballast-xbot:${IMAGE_TAG:-main}
+    pull_policy: always
+    restart: unless-stopped
+    mem_limit: 192m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://ballast:${POSTGRES_PASSWORD}@postgres:5432/ballast
+      NODE_OPTIONS: --max-old-space-size=128
+      XBOT_ENABLED: ${XBOT_ENABLED:-0}
+      XBOT_DRY_RUN: ${XBOT_DRY_RUN:-1}
+      X_CONSUMER_KEY: ${X_CONSUMER_KEY}
+      X_CONSUMER_SECRET: ${X_CONSUMER_SECRET}
+      X_ACCESS_TOKEN: ${X_ACCESS_TOKEN}
+      X_ACCESS_TOKEN_SECRET: ${X_ACCESS_TOKEN_SECRET}
+      X_BEARER_TOKEN: ${X_BEARER_TOKEN:-}
+      X_BOT_HANDLE: ${X_BOT_HANDLE:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      PRIVY_APP_ID: ${PRIVY_APP_ID}
+      PRIVY_APP_SECRET: ${PRIVY_APP_SECRET}
+      PINATA_JWT: ${PINATA_JWT}
+      XBOT_PRIVATE_KEY: ${XBOT_PRIVATE_KEY}
+      XBOT_DEFAULT_IMAGE: ${XBOT_DEFAULT_IMAGE:-}
+      XBOT_GAS_GIFT_WEI: ${XBOT_GAS_GIFT_WEI:-500000000000000}
+      # empty = the bot's own default (apps/xbot/README.md)
+      XBOT_MAX_PER_AUTHOR_DAILY: ${XBOT_MAX_PER_AUTHOR_DAILY:-}
+      XBOT_MAX_PER_HOUR: ${XBOT_MAX_PER_HOUR:-}
+      XBOT_MAX_QUEUE_MINUTES: ${XBOT_MAX_QUEUE_MINUTES:-}
+      XBOT_DAILY_BUDGET_WEI: ${XBOT_DAILY_BUDGET_WEI:-}
+      XBOT_MIN_BALANCE_WEI: ${XBOT_MIN_BALANCE_WEI:-}
+      XBOT_INTERNAL_TOKEN: ${XBOT_INTERNAL_TOKEN:-}
+      XRESOLVE_MAX_PER_HOUR: ${XRESOLVE_MAX_PER_HOUR:-}
+      XRESOLVE_MAX_PER_CALLER_HOUR: ${XRESOLVE_MAX_PER_CALLER_HOUR:-}
+      LAUNCHPAD_NETWORK: ${LAUNCHPAD_NETWORK:-giwa-sepolia}
+      CHAIN_ID: ${GIWA_CHAIN_ID:-}
+      EXPLORER_URL: ${GIWA_EXPLORER_URL:-}
+      RPC_URL: ${RPC_URL:-https://sepolia-rpc.giwa.io}
+      SITE_URL: ${SITE_URL:-}
+      INDEXER_URL: http://api:42069
+      # the monitor (apps/xbot/src/monitor, apps/xbot/README.md "Monitor"): owner-level events of the launchpad and
+      # liveness (api, site, indexer lag, the bot's loop) -> ALERT_WEBHOOK_URL. Read-only; runs whatever XBOT_ENABLED
+      # says; its cursor is a row of ballast_app.xbot_state. Empty = the defaults in that README.
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      MONITOR_ENABLED: ${MONITOR_ENABLED:-}
+      MONITOR_DRY_RUN: ${MONITOR_DRY_RUN:-}
+      MONITOR_RPC_URL: ${MONITOR_RPC_URL:-}
+      MONITOR_FROM_BLOCK: ${MONITOR_FROM_BLOCK:-}
+      MONITOR_EXPECTED_OWNER: ${MONITOR_EXPECTED_OWNER:-}
+      MONITOR_EXPECTED_UPDATER: ${MONITOR_EXPECTED_UPDATER:-}
+      MONITOR_EXPECTED_TREASURY: ${MONITOR_EXPECTED_TREASURY:-}
+      MONITOR_TRUSTED_SENDERS: ${MONITOR_TRUSTED_SENDERS:-}
+      MONITOR_CHECKS: ${MONITOR_CHECKS:-}
+      MONITOR_POLL_S: ${MONITOR_POLL_S:-}
+      MONITOR_MAX_LAG_S: ${MONITOR_MAX_LAG_S:-}
+      MONITOR_LAG_FOR_S: ${MONITOR_LAG_FOR_S:-}
+      MONITOR_DOWN_FOR_S: ${MONITOR_DOWN_FOR_S:-}
+      MONITOR_REMIND_S: ${MONITOR_REMIND_S:-}
+      MONITOR_MAX_ALERTS_PER_HOUR: ${MONITOR_MAX_ALERTS_PER_HOUR:-}
+      MONITOR_HEARTBEAT_URL: ${MONITOR_HEARTBEAT_URL:-}
+      # airdrop points (apps/xbot/src/points, apps/xbot/README.md "Airdrop points"): seasons start when their start time is set
+      POINTS_ENABLED: ${POINTS_ENABLED:-1}
+      POINTS_SEASON0_START: ${POINTS_SEASON0_START:-}
+      POINTS_SEASON0_END: ${POINTS_SEASON0_END:-}
+      POINTS_SEASON1_START: ${POINTS_SEASON1_START:-}
+      POINTS_ADMIN_TOKEN: ${POINTS_ADMIN_TOKEN:-}
+      POINTS_EXCLUDED: ${POINTS_EXCLUDED:-}
+      # builder program (apps/xbot/src/builders): codes, review, payouts; reads ballast_live.builder_tx
+      BUILDERS_ENABLED: ${BUILDERS_ENABLED:-1}
+      PORT: '8080'
+    expose:
+      - '8080'
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 4
+      start_period: 30s
+    logging: *logging
+
+  # The opening-price keeper (apps/keeper): writes the launch quote's start tick so new launches open near the target
+  # market cap. Off unless the profile is enabled (COMPOSE_PROFILES=keeper); without KEEPER_PRIVATE_KEY it idles with
+  # /health 200, and KEEPER_DRY_RUN stays 1 until the owner has read its logs. No database, no port.
+  keeper:
+    image: ghcr.io/dnebayis/ballast-keeper:${IMAGE_TAG:-main}
+    profiles: ['keeper']
+    pull_policy: always
+    restart: unless-stopped
+    # the image already caps the heap (--max-old-space-size=64); 116–146 MB RSS was measured on macOS
+    mem_limit: 128m
+    environment:
+      KEEPER_PRIVATE_KEY: ${KEEPER_PRIVATE_KEY:-}
+      KEEPER_DRY_RUN: ${KEEPER_DRY_RUN:-1}
+      LAUNCHPAD_NETWORK: ${LAUNCHPAD_NETWORK:-giwa-sepolia}
+      CHAIN_ID: ${GIWA_CHAIN_ID:-}
+      EXPLORER_URL: ${GIWA_EXPLORER_URL:-}
+      RPC_URL: ${KEEPER_RPC_URL:-https://sepolia-rpc.giwa.io}
+      # the API over the compose network: the registered quotes and their prices (apps/keeper/src/quotes.ts)
+      INDEXER_URL: ${KEEPER_INDEXER_URL:-http://api:42069}
+      KEEPER_TARGET_MCAP_USD: ${KEEPER_TARGET_MCAP_USD:-}
+      # empty = every registered quote; or a list (ETH,WETH,0x…). Skips, per-quote overrides (JSON by address:
+      # targetMcapUsd, maxStepSpacings, fixedUsd), the price-jump guard and the indexer-lag guard (apps/keeper/README.md)
+      KEEPER_QUOTES: ${KEEPER_QUOTES:-}
+      KEEPER_SKIP_QUOTES: ${KEEPER_SKIP_QUOTES:-}
+      KEEPER_QUOTE_OVERRIDES: ${KEEPER_QUOTE_OVERRIDES:-}
+      KEEPER_MAX_PRICE_JUMP_BPS: ${KEEPER_MAX_PRICE_JUMP_BPS:-}
+      KEEPER_MAX_INDEXER_LAG_S: ${KEEPER_MAX_INDEXER_LAG_S:-}
+      KEEPER_INTERVAL_S: ${KEEPER_INTERVAL_S:-}
+      KEEPER_DEVIATION_BPS: ${KEEPER_DEVIATION_BPS:-}
+      KEEPER_MAX_STEP_SPACINGS: ${KEEPER_MAX_STEP_SPACINGS:-}
+      KEEPER_MIN_GAP_S: ${KEEPER_MIN_GAP_S:-}
+      KEEPER_MAX_UPDATES_PER_DAY: ${KEEPER_MAX_UPDATES_PER_DAY:-}
+      KEEPER_ETH_USD_MIN: ${KEEPER_ETH_USD_MIN:-}
+      KEEPER_ETH_USD_MAX: ${KEEPER_ETH_USD_MAX:-}
+      KEEPER_MAX_FEE_GWEI: ${KEEPER_MAX_FEE_GWEI:-}
+      KEEPER_MIN_BALANCE_WEI: ${KEEPER_MIN_BALANCE_WEI:-}
+      KEEPER_ALERT_COOLDOWN_S: ${KEEPER_ALERT_COOLDOWN_S:-}
+      L1_RPC_URLS: ${L1_RPC_URLS:-}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      PORT: '8090'
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:8090/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 4
+      start_period: 30s
+    logging: *logging
+
+volumes:

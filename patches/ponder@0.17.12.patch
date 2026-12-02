@@ -1,0 +1,22 @@
+diff --git a/dist/esm/server/index.js b/dist/esm/server/index.js
+index a10ff259cbb1c5eb400e3faf0987d8cb66e40f77..638aff77dc19b4ed5d7a7a6cea40de76bfa678ab 100644
+--- a/dist/esm/server/index.js
++++ b/dist/esm/server/index.js
+@@ -43,6 +43,17 @@ export async function createServer({ common, database, apiBuild, }) {
+     const hono = new Hono()
+         .use(metricsMiddleware)
+         .use(cors({ origin: "*", maxAge: 86400 }))
++        // Ballast patch: /metrics, /status and /ready answer only requests that did not come through a proxy (the
++        // container's own healthcheck, the API's /lag, a shell on the host). Anything a reverse proxy forwarded carries
++        // one of these headers and gets a 404, whether it reached the server through the CDN or straight at its IP.
++        .use(async (c, next) => {
++        const p = c.req.path;
++        if ((p === "/metrics" || p === "/status" || p === "/ready") &&
++            ["x-forwarded-for", "x-forwarded-host", "x-real-ip", "forwarded", "cf-connecting-ip"].some((h) => c.req.header(h) !== undefined)) {
++            return c.text("Not Found", 404);
++        }
++        await next();
++    })
+         .get("/metrics", async (c) => {
+         try {
+             const metrics = await common.metrics.getMetrics();

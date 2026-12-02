@@ -1,0 +1,4 @@
+
+# pashov solidity-auditor scan state (local)
+.solidity-auditor/
+.audit-*/

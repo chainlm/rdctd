@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.26;
+
+import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {SafeTransferLib} from "solady/utils/SafeTransferLib.sol";
+import {ReentrancyGuardTransient} from "solady/utils/ReentrancyGuardTransient.sol";
+
+/// @title SwapRouter
+/// @notice Minimal Uniswap v4 router for single-pool swaps: exact input or exact output, native ETH or ERC-20 on
+///         either side, slippage bound, deadline, free recipient. The caller pays (ETH as `msg.value`, ERC-20 by
+///         approval) and whatever the swap did not take is refunded in the same call. No owner, no fee, and no
+///         balance is ever meant to rest here: the PoolManager pays the recipient directly and the router has no
+///         `receive`, so ETH cannot be parked in it either.
+/// @dev `hookData` convention for the launch hook: word 0 is overwritten with the payer (`msg.sender`), which the
+///      hook does not interpret (the indexer reads it as the trader); word 1 is the hook's trade `comment`; anything after is
+///      forwarded untouched. Pass nothing or at least 64 bytes. Hook rules such as "no exact output during the
+///      anti-snipe window" or "no partial fills" surface as the hook's own errors: the router does not work around
+///      them (the price limit is always the pool edge).
+contract SwapRouter is IUnlockCallback, ReentrancyGuardTransient {
+    struct ExactInputSingleParams {
+        PoolKey poolKey;
+        bool zeroForOne;
+        uint256 amountIn;
+        uint256 amountOutMinimum;
+        address recipient;
+        uint256 deadline;
+        bytes hookData;
+    }
+
+    struct ExactOutputSingleParams {
+        PoolKey poolKey;
+        bool zeroForOne;
+        uint256 amountOut;
+        uint256 amountInMaximum;
+        address recipient;
+        uint256 deadline;
+        bytes hookData;
+    }
+
+    struct Callback {
+        PoolKey poolKey;
+        bool zeroForOne;
+        int256 amountSpecified;
+        address payer;
+        address recipient;
+        bytes hookData;
+    }
+
+    error NotPoolManager();
+    error DeadlinePassed();
+    error ZeroAmount();
+    error AmountTooLarge();
+    error InvalidRecipient();
+    error InvalidValue(uint256 expected, uint256 actual);
+    error InvalidHookData();
+    error TooLittleReceived(uint256 minimum, uint256 actual);
+    error TooMuchRequested(uint256 maximum, uint256 actual);
+    error UnexpectedDelta();
+
+    IPoolManager public immutable poolManager;
+
+    constructor(IPoolManager poolManager_) {
+        if (address(poolManager_).code.length == 0) revert NotPoolManager();
+        poolManager = poolManager_;
+    }
+
+    /// @notice Spends exactly `amountIn` of the input currency for at least `amountOutMinimum` of the output, paid
+    ///         to `recipient`. Native input: `msg.value == amountIn`; ERC-20 input: `msg.value == 0`.
+    function swapExactInputSingle(ExactInputSingleParams calldata p)
+        external
+        payable
+        nonReentrant
+        returns (uint256 amountOut)
+    {
+        _checkCommon(p.deadline, p.amountIn, p.recipient);
+        Currency input = p.zeroForOne ? p.poolKey.currency0 : p.poolKey.currency1;
+        _checkValue(input, p.amountIn);
+        uint256 amountIn;
+        (amountIn, amountOut) = _swap(p.poolKey, p.zeroForOne, -_toInt256(p.amountIn), p.recipient, p.hookData);
+        if (amountOut < p.amountOutMinimum) revert TooLittleReceived(p.amountOutMinimum, amountOut);
+        _refund(input, amountIn);
+    }
+
+    /// @notice Buys exactly `amountOut` of the output currency for at most `amountInMaximum` of the input, paid to
+    ///         `recipient`. Native input: `msg.value == amountInMaximum`, the unspent part comes back; ERC-20 input:
+    ///         `msg.value == 0` and only what the swap took is pulled.
+    function swapExactOutputSingle(ExactOutputSingleParams calldata p)
+        external
+        payable
+        nonReentrant
+        returns (uint256 amountIn)
+    {
+        _checkCommon(p.deadline, p.amountOut, p.recipient);
+        Currency input = p.zeroForOne ? p.poolKey.currency0 : p.poolKey.currency1;
+        _checkValue(input, p.amountInMaximum);
+        uint256 amountOut;
+        (amountIn, amountOut) = _swap(p.poolKey, p.zeroForOne, _toInt256(p.amountOut), p.recipient, p.hookData);
+        if (amountIn > p.amountInMaximum) revert TooMuchRequested(p.amountInMaximum, amountIn);
+        if (amountOut < p.amountOut) revert TooLittleReceived(p.amountOut, amountOut);
+        _refund(input, amountIn);
+    }
+
+    /// @dev Swap first, then pay exactly what the swap owes and take exactly what it is owed. Paying after the swap
+    ///      keeps exact-output simple (the input is unknown before) and means nothing is pre-funded that a revert
+    ///      would have to return.
+    function unlockCallback(bytes calldata raw) external returns (bytes memory) {
+        if (msg.sender != address(poolManager)) revert NotPoolManager();
+        Callback memory d = abi.decode(raw, (Callback));
+
+        BalanceDelta delta = poolManager.swap(
+            d.poolKey,
+            SwapParams({
+                zeroForOne: d.zeroForOne,
+                amountSpecified: d.amountSpecified,
+                sqrtPriceLimitX96: d.zeroForOne ? TickMath.MIN_SQRT_PRICE + 1 : TickMath.MAX_SQRT_PRICE - 1
+            }),
+            d.hookData
+        );
+        (Currency input, Currency output) =
+            d.zeroForOne ? (d.poolKey.currency0, d.poolKey.currency1) : (d.poolKey.currency1, d.poolKey.currency0);
+        (int128 inDelta, int128 outDelta) =
+            d.zeroForOne ? (delta.amount0(), delta.amount1()) : (delta.amount1(), delta.amount0());
+        // a swap owes its input and is owed its output; any other sign is a pool or hook defect, not something to pay
+        if (inDelta > 0 || outDelta < 0) revert UnexpectedDelta();
+        // forge-lint: disable-next-item(unsafe-typecast) signs checked just above: both magnitudes fit uint128
+        uint256 amountIn = uint256(uint128(-inDelta));
+        // forge-lint: disable-next-item(unsafe-typecast)
+        uint256 amountOut = uint256(uint128(outDelta));
+
+        if (amountIn != 0) _pay(input, d.payer, amountIn);
+        if (amountOut != 0) poolManager.take(output, d.recipient, amountOut);
+        return abi.encode(amountIn, amountOut);
+    }
+
+    function _swap(
+        PoolKey calldata key,
+        bool zeroForOne,
+        int256 amountSpecified,
+        address recipient,
+        bytes calldata hookData
+    ) private returns (uint256 amountIn, uint256 amountOut) {
+        bytes memory result = poolManager.unlock(
+            abi.encode(
+                Callback({
+                    poolKey: key,
+                    zeroForOne: zeroForOne,
+                    amountSpecified: amountSpecified,
+                    payer: msg.sender,
+                    recipient: recipient,
+                    hookData: _tagged(hookData, msg.sender)
+                })
+            )
+        );
+        (amountIn, amountOut) = abi.decode(result, (uint256, uint256));
+    }
+
+    /// @dev ERC-20 input moves straight from the payer to the PoolManager (no approval to this router is ever spent on
+    ///      anything else); native input is paid from `msg.value` held for the duration of the call.
+    function _pay(Currency currency, address payer, uint256 amount) private {
+        if (currency.isAddressZero()) {
+            poolManager.settle{value: amount}();
+        } else {
+            poolManager.sync(currency);
+            SafeTransferLib.safeTransferFrom(Currency.unwrap(currency), payer, address(poolManager), amount);
+            poolManager.settle();
+        }
+    }
+
+    function _checkCommon(uint256 deadline, uint256 amount, address recipient) private view {
+        // the caller's own transaction expiry
+        if (block.timestamp > deadline) revert DeadlinePassed();
+        if (amount == 0) revert ZeroAmount();
+        if (recipient == address(0) || recipient == address(this)) revert InvalidRecipient();
+    }
+
+    /// @dev The caller's budget for a native input is exactly `msg.value`; an ERC-20 input takes no ETH at all.
+    function _checkValue(Currency input, uint256 budget) private view {
+        uint256 expected = input.isAddressZero() ? budget : 0;
+        if (msg.value != expected) revert InvalidValue(expected, msg.value);
+    }
+
+    /// @dev Returns the part of a native budget the swap did not take (exact output, or a pool that took less).
+    function _refund(Currency input, uint256 amountIn) private {
+        if (!input.isAddressZero() || msg.value == amountIn) return;
+        SafeTransferLib.safeTransferETH(msg.sender, msg.value - amountIn);
+    }
+
+    /// @dev Word 0 carries the payer so the launch hook can tell who is trading; it is always written here, never
+    ///      taken from the caller. Word 1 (the hook's comment) and anything after pass through as given.
+    function _tagged(bytes calldata hookData, address payer) private pure returns (bytes memory data) {
+        if (hookData.length == 0) return abi.encode(payer, bytes32(0));
+        if (hookData.length < 64) revert InvalidHookData();
+        data = hookData;
+        assembly ("memory-safe") {
+            mstore(add(data, 0x20), payer)
+        }
+    }
+
+    function _toInt256(uint256 amount) private pure returns (int256) {
+        // the PoolManager's delta arithmetic is int128; refuse anything that could not round-trip
+        if (amount > uint256(uint128(type(int128).max))) revert AmountTooLarge();
+        // forge-lint: disable-next-item(unsafe-typecast) bounded to int128.max just above
+        return int256(amount);
+    }
+}

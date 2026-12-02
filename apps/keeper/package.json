@@ -1,0 +1,20 @@
+{
+  "name": "@ballast/keeper",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --experimental-strip-types --disable-warning=ExperimentalWarning --max-old-space-size=64 --max-semi-space-size=1 src/main.ts",
+    "dev": "node --experimental-strip-types --disable-warning=ExperimentalWarning --watch src/main.ts",
+    "plan": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/plan.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --experimental-strip-types --disable-warning=ExperimentalWarning test/*.test.ts"
+  },
+  "dependencies": {
+    "@ballast/sdk": "workspace:*",
+    "viem": "2.56.9"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.4",
+    "typescript": "5.9.3"
+  }
+}

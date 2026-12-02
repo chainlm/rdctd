@@ -1,0 +1,22 @@
+node_modules
+.env
+.env.local
+*.log
+.DS_Store
+.turbo
+dist
+.next
+next-env.d.ts
+.ponder
+# foundry
+contracts/out
+contracts/cache
+contracts/broadcast/*/31337
+contracts/deployments/31337.json
+.claude/settings.local.json
+.claude/worktrees/
+*.tsbuildinfo
+contracts/broadcast/
+
+# the local X lookup server keeps which wallet is which account here (apps/xbot, pnpm resolve)
+apps/xbot/.resolve-cache.json
