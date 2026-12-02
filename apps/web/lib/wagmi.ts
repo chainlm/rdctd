@@ -4,7 +4,9 @@ import { CHAIN, RPC_FALLBACKS, RPC_URL, SITE_NAME, SITE_URL, WALLETCONNECT_PROJE
 
 // Wallets: Base Account (passkey smart wallet, batches calls), every injected wallet the browser announces
 // (EIP-6963), and WalletConnect when a project id is set. No wallet kit: the connect dialog is our own.
-const transport = RPC_FALLBACKS.length ? fallback([http(RPC_URL), ...RPC_FALLBACKS.map((u) => http(u))]) : http(RPC_URL)
+// With fallbacks, the first endpoint is not retried: a visitor whose network cannot reach it (some block a provider's
+// whole domain) moves on to the next at once instead of waiting through three attempts on every read.
+const transport = RPC_FALLBACKS.length ? fallback([http(RPC_URL, { retryCount: 0 }), ...RPC_FALLBACKS.map((u) => http(u))]) : http(RPC_URL)
 
 export const wagmiConfig = createConfig({
   chains: [CHAIN],

@@ -2,7 +2,13 @@
 
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
-import { isAddress } from 'viem'
+import { useQuery } from '@tanstack/react-query'
+import { isAddress, type Address } from 'viem'
+import { useReadContract } from 'wagmi'
+import { launchFactoryAbi } from '@rdctd/sdk'
+import { Spinner } from '@/components/ui/chatcn/spinner'
+import { api } from '@/lib/api'
+import { CHAIN, DEPLOYMENT } from '@/lib/config'
 import { CopyButton } from '@/components/ui/chatcn/copy-button'
 import { StatCard, StatCardGroup } from '@/components/ui/chatcn/stat-card'
 import { TokenLogo } from '@/components/tokens/token-logo'
@@ -26,6 +32,27 @@ function Message({ title, children }: { title: string; children: React.ReactNode
   )
 }
 
+/** The index does not know the address. The chain is asked whether the factory launched it: a token that was just
+ *  launched exists there before the index reaches its block, and the page says so and waits instead of denying it
+ *  (the token query keeps polling, so the page fills in by itself). */
+function Missing({ address }: { address: Address }) {
+  const onChain = useReadContract({ address: DEPLOYMENT.factory, abi: launchFactoryAbi, functionName: 'isLaunchToken', args: [address], chainId: CHAIN.id })
+  const lag = useQuery({ queryKey: ['lag'], queryFn: () => api.lag().catch(() => null), refetchInterval: 3_000, enabled: onChain.data === true })
+  if (onChain.isPending) return <div className="mx-auto max-w-xl px-4 py-28" aria-busy />
+  if (onChain.data !== true) return <Message title="Token not found">Nothing has been launched at this address.</Message>
+  const behind = lag.data?.lagSeconds
+  return (
+    <section className="mx-auto max-w-xl px-4 py-28 text-center" aria-live="polite">
+      <Spinner className="mx-auto" />
+      <h1 className="chatcn-text-24 mt-4 font-semibold tracking-tight">Launched</h1>
+      <p className="text-chatcn-fg-muted chatcn-text-15 mt-2">
+        The token is on chain. This page opens by itself once the index reaches its block
+        {behind != null && behind > 5 ? ` (the index is about ${Math.round(behind)} s behind)` : ''}.
+      </p>
+    </section>
+  )
+}
+
 export function TokenView() {
   const { address } = useParams<{ address: string }>()
   const valid = isAddress(address ?? '', { strict: false })
@@ -42,7 +69,7 @@ export function TokenView() {
       </div>
     )
   }
-  if (!row) return <Message title="Token not found">Nothing has been launched at this address, or the index has not reached it yet.</Message>
+  if (!row) return <Missing address={address as Address} />
 
   const meta = tokenMeta(row)
   const circ = circulating(row)

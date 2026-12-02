@@ -32,7 +32,7 @@ const rpc = endpoints.length === 1 ? endpoints[0]! : fallback(endpoints.map((u) 
 // index falls further behind the head the longer it runs: the free public endpoint reached from far away does not
 // (it lost about 0.3 blocks a second from a home connection); a dedicated endpoint near the server does. Watch
 // /lag after any change of RPC or host.
-const pollingInterval = Math.max(500, Number(process.env.POLL_MS ?? 500))
+const pollingInterval = Math.max(100, Number(process.env.POLL_MS ?? 200))
 
 const found = getLaunchpadDeployment(chainId)
 // Before a deployment exists (e.g. CI codegen) the config still builds; it just indexes nothing.
