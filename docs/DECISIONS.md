@@ -3,6 +3,21 @@
 Kararlar 2026-12-01/02'de proje sahibiyle tek tek alındı. Buradaki bir satırı değiştirmek, önce sahibiyle konuşmak
 demektir. Parçaların nasıl bağlandığı: [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## Bankr'a geçiş (2026-12-03)
+
+Launchpad kendi kontratlarımızdan Bankr'ın kontratlarına (Launch SDK, `@bankr/launch-sdk`) taşınıyor; gerekçe Bankr'ın
+görünürlüğü. Aşağıdaki tablolarda bununla çelişen satırlar (çekirdek, vergi aralığı, protokol payı, launch ücreti,
+temettü, yönetim, testnet) geçiş tamamlanınca bu bölüme göre güncellenecek.
+
+| Konu | Karar |
+|---|---|
+| Kontratlar | Bankr'ın canlı kontratlarında kendi launchpad'imiz. Havuz, vergi, likidite kilidi ve sniper koruması Bankr'ın; bizim kodumuz yalnızca gizli alım router'ı. |
+| Gizlilik | Inco aynen kalır: token doğrudan Inco'ya sarılır. Ara kasa (`RedactVault`) yok. |
+| Platform payı | Bankr'ın %10'u çıktıktan sonra kalan ücretin **%30'u** (launchpad payee). %1 vergide işlemin ~%0,27'si. |
+| Temettü | **Kapalı**: yaratıcının holder payı launchpad'de en fazla 0. Holder'lar yalnızca Bankr'ın mecburi ödülünü alır (BNKR); gizli arza düşen dilimi Inco kasasında kalır (bilerek kabul). |
+| Testnet | Base Sepolia sitesi kapatıldı ("Coming soon"). Bankr testnet'te yok; geliştirme ve test Base ana ağının yerel kopyasında (fork) gerçek kontratlarla. |
+| Neden ara kasa değil | Kasa ödülden yalnızca kendi `excludeSelf()` çağrısıyla çıkabilir; Inco'nun `CommonVault`'u bunu çağıramaz. Fork'ta ölçüldü: doğrudan sarılan token'lar ödülü bakiye oranında alıyor, ara kasa almıyor. Temettü kapalıyken kayıp küçük olduğundan ara kasanın saklama riski gereksiz. |
+
 ## Ürün
 
 | Konu | Karar |

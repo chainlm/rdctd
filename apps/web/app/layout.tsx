@@ -5,7 +5,7 @@ import { Consent } from '@/components/consent'
 import { Providers } from '@/components/providers'
 import { Footer } from '@/components/shell/footer'
 import { Header } from '@/components/shell/header'
-import { SITE_URL } from '@/lib/config'
+import { COMING_SOON, SITE_URL } from '@/lib/config'
 import './globals.css'
 
 const sans = Geist({ variable: '--font-sans', subsets: ['latin'] })
@@ -34,13 +34,16 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
       <body className="flex min-h-full flex-col">
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
         <Providers>
-          <Header />
+          {/* closed (lib/config.ts): the page alone, no header, wallet or consent dialog */}
+          {!COMING_SOON && <Header />}
           <main className="flex-1">{children}</main>
-          <Footer />
+          {!COMING_SOON && <Footer />}
           {/* reads the address, which a dynamic page only knows at request time */}
-          <Suspense fallback={null}>
-            <Consent />
-          </Suspense>
+          {!COMING_SOON && (
+            <Suspense fallback={null}>
+              <Consent />
+            </Suspense>
+          )}
         </Providers>
       </body>
     </html>

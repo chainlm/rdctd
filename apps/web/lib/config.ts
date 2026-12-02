@@ -27,6 +27,9 @@ export const PINATA_GATEWAY = process.env.NEXT_PUBLIC_PINATA_GATEWAY || 'gateway
 export const EXPLORER = BASE_CHAIN.blockExplorers?.default.url ?? ''
 export const SITE_NAME = 'Rdctd'
 export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://rdctd.fun'
+/** The site is closed while the launchpad moves to Bankr's contracts (2026-12-03): every page shows /soon, without the
+ *  header, the wallet or the consent dialog. NEXT_PUBLIC_SITE_MODE=live opens it again (set at build time). */
+export const COMING_SOON = process.env.NEXT_PUBLIC_SITE_MODE !== 'live'
 
 const EMPTY: LaunchpadDeployment = {
   chainId: CHAIN.id,
