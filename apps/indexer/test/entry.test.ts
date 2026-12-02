@@ -5,7 +5,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 // @ts-expect-error: a plain .mjs script without types
-import { chainIdOf, claimNetwork } from '../../../scripts/indexer-entry.mjs'
+import { chainIdOf, claimNetwork, indexingId } from '../../../scripts/indexer-entry.mjs'
 
 test('testnet is the default chain; mainnet is named', () => {
   assert.equal(chainIdOf({}), 84532)
@@ -49,8 +49,7 @@ test('a database that holds another chain stops the container', async () => {
   await assert.rejects(claimNetwork(c, 91341), /holds chain 84532's data.*set to chain 91341.*Use an empty database/)
 })
 
-test('indexingId: a given id wins, then the image\'s own, then the source and build ids', async () => {
-  const { indexingId } = await import('../../../scripts/indexer-entry.mjs')
+test('indexingId: a given id wins, then the image\'s own, then the source and build ids', () => {
   assert.equal(indexingId({ INDEXING_ID: 'ABCDEF012345' }, 'ffff'), 'abcdef012345')
   // a server that builds from the repository gives none: the image's hash of the indexing sources names the schema
   assert.equal(indexingId({ INDEXING_ID: 'local', SOURCE_ID: 'c0ffee' }, 'ffff'), 'ffff')

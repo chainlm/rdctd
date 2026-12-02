@@ -18,6 +18,37 @@ temettü, yönetim, testnet) geçiş tamamlanınca bu bölüme göre güncellene
 | Testnet | Base Sepolia sitesi kapatıldı ("Coming soon"). Bankr testnet'te yok; geliştirme ve test Base ana ağının yerel kopyasında (fork) gerçek kontratlarla. |
 | Neden ara kasa değil | Kasa ödülden yalnızca kendi `excludeSelf()` çağrısıyla çıkabilir; Inco'nun `CommonVault`'u bunu çağıramaz. Fork'ta ölçüldü: doğrudan sarılan token'lar ödülü bakiye oranında alıyor, ara kasa almıyor. Temettü kapalıyken kayıp küçük olduğundan ara kasanın saklama riski gereksiz. |
 
+### Launchpad ayarları
+
+Kod: `packages/sdk/src/bankr.ts`; uygulayan betik `packages/sdk/scripts/bankr-launchpad.mts`, deneme ortamı
+`scripts/bankr-fork.sh` (Base ana ağının yerel kopyası). 2026-12-03'te fork'ta gerçek sahip adresiyle kuruldu, Bankr'ın
+kontratları hepsini kabul etti ve bir deneme launch'ı doğrulandı.
+
+| Karar | Bankr ayarı |
+|---|---|
+| Vergi alım ve satımda ayrı, %1–%10, launch'ta donar | `steadyPips` %1–%10 (varsayılan %1), alım ve satım `fees` ile ayrı |
+| Sniper koruması varsayılan açık, %99'dan 20 sn'de vergiye iner, yaratıcı kapatabilir | `startPips` %0–%99 (varsayılan %99), `decaySecs` 0–20 (varsayılan 20) |
+| Sniper fazlası platforma | payee `decayShareBps` %100, `decayAutoLpBps` 0 |
+| Platform payı %30 | tek payee (sahip EOA), Bankr'ın %10'undan sonra kalanın %30'u |
+| Temettü yok | `holdersBps` en fazla 0 |
+| Ekip payı ve vesting yok | `vestBps`, `vestToHoldersBps`, `vestedTotalBps` en fazla 0; `allocations` kapalı |
+| Arz 1 milyar | `supply` sabit |
+| Açılış piyasa değeri 5.000 $ | `startFdvUsd` varsayılan 5.000, aralık 2.500–10.000 (Bankr aralıktan fiyat penceresi hesaplar; tek değer her launch'ı reddettirir) |
+| Cüzdan sınırı yok (Inco kasası bütün gizli bakiyeleri tutar) | `capSecs` en fazla 0 |
+| İlk alım var, yaratıcının açık bakiyesine | `devBuy` açık, en fazla arzın %100'ü |
+| Karşı token ETH ve USDC | WETH ve USDC listede, listelenmemiş token kapalı |
+| Adres eki `dc7d` | `setVanity` 0xdc7d, 4 hane |
+| Yaratıcı kendi payını otomatik likiditeye ve geri alıp yakmaya ayırabilir | `autoLpBps`, `buybackBps` %0–%100, varsayılan 0 |
+| Kapsam dışı | referans, uzantılar, ileri tarihli başlangıç, devralma kapalı; launchpad açık (imzacı yok) |
+
+Deneme launch'ı (%3 alım / %5 satım vergisi): adres `…dc7d` ile bitti; alımın %3'ünün dağılımı Bankr %0,15, holder'lar
+(BNKR) %0,15, platform %0,81, yaratıcı %1,89. Sniper penceresinde 0,01 ETH, pencereden sonrakinin 16'da birini aldı;
+token Inco'ya doğrudan sarıldı.
+
+**Kaybolan bir yol:** Bankr token metadatasını bir bağlantı olarak ve en fazla 2.048 bayt saklıyor. Bugünkü ücretsiz
+resim yöntemi (128 px resmi zincire `data:` adresi olarak yazmak, ~7.800 karakter) sığmaz; resim ve metadata için IPFS
+(Pinata) gerekir.
+
 ## Ürün
 
 | Konu | Karar |
