@@ -50,6 +50,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: SDK tests
         run: pnpm --filter @rdctd/sdk test
+      - name: Monitor tests
+        run: pnpm --filter @rdctd/monitor test
       - name: Keeper tests
         run: pnpm --filter @rdctd/keeper test
       - name: Indexer tests

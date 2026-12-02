@@ -13,7 +13,7 @@ import type { IndexedQuote, QuoteList } from '../src/quotes.ts'
 import { DEFAULT_POLICY, ETH, fakeChain, quote, revert } from './helpers.ts'
 
 const USDC = '0x0491d01b7baa35acfd321ba73a2d4c713fae3865' as Address
-const BALLAST = '0x27c2c223aa4febd40ccc9c63f7e2ccc3bd92cccc' as Address
+const GENESIS = '0x27c2c223aa4febd40ccc9c63f7e2ccc3bd92dc7d' as Address
 /** 2027-01-15 08:00 UTC. */
 const T0 = 1_800_000_000_000
 const DAY = 86_400_000
@@ -37,12 +37,12 @@ function rig(policy: Policy = BANDED, settings: Partial<KeeperSettings> = {}) {
     quotes: [
       quote({ address: ETH, startTick: tickAt(2000), revision: 3n }),
       quote({ address: USDC, decimals: 6, startTick: tickAt(1, 6), revision: 1n }),
-      quote({ address: BALLAST, startTick: tickAt(1e-5), revision: 5n }),
+      quote({ address: GENESIS, startTick: tickAt(1e-5), revision: 5n }),
     ],
   })
   const clock = { now: T0 }
   const alerts: string[] = []
-  const state = { ethUsd: 2000, usd: { [USDC]: 1, [BALLAST]: 1e-5 } as Record<string, number> }
+  const state = { ethUsd: 2000, usd: { [USDC]: 1, [GENESIS]: 1e-5 } as Record<string, number> }
   const discover = async (): Promise<QuoteList> => {
     const row = (address: Address, symbol: string): IndexedQuote => ({
       address,
@@ -50,7 +50,7 @@ function rig(policy: Policy = BANDED, settings: Partial<KeeperSettings> = {}) {
       registered: true,
       ethPerUnitWei: ethPer(state.usd[address]!, state.ethUsd),
     })
-    return { ok: true, quotes: [row(USDC, 'USDC'), row(BALLAST, 'BALLAST')], lagS: 3 }
+    return { ok: true, quotes: [row(USDC, 'USDC'), row(GENESIS, 'GENESIS')], lagS: 3 }
   }
   const keeper = createKeeper({
     chain,
@@ -106,7 +106,7 @@ test('between runs a move inside the band waits; the daily run re-centres every 
   const r = rig()
   await started(r)
   r.state.ethUsd = 2100 // +5%
-  r.state.usd[BALLAST] = 1.03e-5 // +3% in dollars, a tick or more off centre
+  r.state.usd[GENESIS] = 1.03e-5 // +3% in dollars, a tick or more off centre
   for (let t = T0 + GAP + 300_000; t < nextUtc(T0); t += 3 * 3600_000) {
     r.at(t)
     const rep = await r.keeper.cycle()
@@ -121,7 +121,7 @@ test('between runs a move inside the band waits; the daily run re-centres every 
   assert.deepEqual(r.chain.sentBatches, [
     [
       { quote: ETH, tick: tickAt(2100), expectedRevision: 3n },
-      { quote: BALLAST, tick: tickAt(1.03e-5), expectedRevision: 5n },
+      { quote: GENESIS, tick: tickAt(1.03e-5), expectedRevision: 5n },
     ],
   ])
   // the stablecoin sits on its nearest tick: never written
@@ -168,20 +168,20 @@ test('a move past the band is written at once, and off-centre quotes ride along 
   const r = rig()
   await started(r)
   r.state.ethUsd = 2240 // +12%, past the 10% band
-  r.state.usd[BALLAST] = 1.03e-5 // in band, off centre
+  r.state.usd[GENESIS] = 1.03e-5 // in band, off centre
   r.at(T0 + GAP + 300_000)
   const rep = await r.keeper.cycle()
   assert.ok(!rep.daily)
   assert.deepEqual(r.chain.sentBatches, [
     [
       { quote: ETH, tick: tickAt(2240), expectedRevision: 3n },
-      { quote: BALLAST, tick: tickAt(1.03e-5), expectedRevision: 5n },
+      { quote: GENESIS, tick: tickAt(1.03e-5), expectedRevision: 5n },
     ],
   ])
   const byQuote = new Map(rep.decisions.map((d) => [d.address, d]))
   assert.equal(byQuote.get(ETH)!.recentered, undefined)
-  assert.equal(byQuote.get(BALLAST)!.recentered, true)
-  assert.equal(byQuote.get(BALLAST)!.decision.kind, 'update')
+  assert.equal(byQuote.get(GENESIS)!.recentered, true)
+  assert.equal(byQuote.get(GENESIS)!.decision.kind, 'update')
   assert.equal(byQuote.get(USDC)!.decision.kind, 'hold')
 })
 
@@ -190,10 +190,10 @@ test('ride-along quotes never go out alone: if the quote past its band drops out
   await started(r)
   r.chain.simulateError = (us) => (us.some((u) => u.quote === ETH) ? revert('StaleQuoteRevision', ETH) : undefined)
   r.state.ethUsd = 2240
-  r.state.usd[BALLAST] = 1.03e-5
+  r.state.usd[GENESIS] = 1.03e-5
   r.at(T0 + GAP + 300_000)
   const rep = await r.keeper.cycle()
-  assert.deepEqual(r.chain.simulated.map((b) => b.map((u) => u.quote)), [[ETH, BALLAST], [BALLAST]])
+  assert.deepEqual(r.chain.simulated.map((b) => b.map((u) => u.quote)), [[ETH, GENESIS], [GENESIS]])
   assert.equal(r.chain.sentBatches.length, 0)
   assert.deepEqual(rep.updates, [])
 })
@@ -202,7 +202,7 @@ test('ride-along off (re-centre band = trigger band): only the quote past its ba
   const r = rig({ ...BANDED, recenterBps: BANDED.deviationBps })
   await started(r)
   r.state.ethUsd = 2240
-  r.state.usd[BALLAST] = 1.03e-5
+  r.state.usd[GENESIS] = 1.03e-5
   r.at(T0 + GAP + 300_000)
   await r.keeper.cycle()
   assert.deepEqual(r.chain.sentBatches.map((b) => b.map((u) => u.quote)), [[ETH]])

@@ -3,9 +3,10 @@
 import { ETH_USD_PRICE_RPC, resolveLaunchpadNetwork, type ResolvedLaunchpadNetwork } from '@rdctd/sdk'
 import { hostOf } from './log.ts'
 
-export const DEFAULT_RPC_URL = 'https://sepolia-rpc.giwa.io'
-/** Two public Ethereum mainnet RPCs for the Chainlink read; the second is only used when the first fails. */
-export const DEFAULT_L1_RPC_URLS = [ETH_USD_PRICE_RPC, 'https://1rpc.io/eth']
+export const DEFAULT_RPC_URL = 'https://sepolia.base.org'
+/** Two public Base mainnet RPCs for the Chainlink read (the feed is on Base mainnet, also when the keeper runs on the
+ *  testnet); the second is only used when the first fails. */
+export const DEFAULT_PRICE_RPC_URLS = [ETH_USD_PRICE_RPC, 'https://base-rpc.publicnode.com']
 
 /** A quote named in KEEPER_QUOTES / KEEPER_SKIP_QUOTES: ETH, the deployment's WETH, or an address (lowercase). */
 export type QuoteSelector = 'ETH' | 'WETH' | `0x${string}`
@@ -50,7 +51,7 @@ export interface Policy {
 }
 
 export interface Config {
-  /** Unset: the keeper stays up but idle (no reads, no key), like xbot without XBOT_ENABLED. */
+  /** Unset: the keeper stays up but idle (no reads, no key), no transaction is ever sent. */
   privateKey?: `0x${string}`
   rpcUrl: string
   network: ResolvedLaunchpadNetwork
@@ -66,7 +67,7 @@ export interface Config {
   policy: Policy
   /** Cap on maxFeePerGas, in wei. */
   maxFeeWei: bigint
-  l1RpcUrls: string[]
+  priceRpcUrls: string[]
   dryRun: boolean
   alertWebhookUrl?: string
   /** Below this balance the keeper alerts (rate-limited); it keeps working. */
@@ -200,12 +201,12 @@ export function loadConfig(env: Env = process.env): Config {
   if (policy.ethUsdMin >= policy.ethUsdMax)
     throw new Error('KEEPER_ETH_USD_MIN must be below KEEPER_ETH_USD_MAX')
 
-  const l1RpcUrls = (env.L1_RPC_URLS?.trim() || DEFAULT_L1_RPC_URLS.join(','))
+  const priceRpcUrls = (env.PRICE_RPC_URLS?.trim() || DEFAULT_PRICE_RPC_URLS.join(','))
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean)
-  if (l1RpcUrls.length < 2) throw new Error('L1_RPC_URLS needs at least two RPC URLs (comma-separated)')
-  if (!l1RpcUrls.every(isUrl)) throw new Error('L1_RPC_URLS must be http(s) URLs')
+  if (priceRpcUrls.length < 2) throw new Error('PRICE_RPC_URLS needs at least two RPC URLs (comma-separated)')
+  if (!priceRpcUrls.every(isUrl)) throw new Error('PRICE_RPC_URLS must be http(s) URLs')
 
   const alertWebhookUrl = env.ALERT_WEBHOOK_URL?.trim() || undefined
   if (alertWebhookUrl && !/^https:\/\/\S+$/.test(alertWebhookUrl))
@@ -229,7 +230,7 @@ export function loadConfig(env: Env = process.env): Config {
     policy,
     // gwei can be fractional (L2 fees are far below 1 gwei): go through micro-gwei to stay in integers
     maxFeeWei: BigInt(Math.round(maxFeeGwei * 1e6)) * 1000n,
-    l1RpcUrls,
+    priceRpcUrls,
     dryRun: dryRunFlag(env.KEEPER_DRY_RUN),
     alertWebhookUrl,
     minBalanceWei: minBalance ? BigInt(minBalance) : 10n ** 15n,
@@ -245,7 +246,7 @@ export function describeConfig(c: Config): Record<string, unknown> {
     network: c.network.network,
     chainId: c.network.chain.id,
     rpcHost: hostOf(c.rpcUrl),
-    l1RpcHosts: c.l1RpcUrls.map(hostOf),
+    priceRpcHosts: c.priceRpcUrls.map(hostOf),
     quotes: c.quotes,
     skipQuotes: c.skipQuotes,
     overrides: c.overrides,

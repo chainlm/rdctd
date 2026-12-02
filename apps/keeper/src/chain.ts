@@ -1,4 +1,4 @@
-// The GIWA side. Reads are one multicall per cycle; the only writes are `setQuoteStartTick` (one quote) and
+// The launchpad's chain. Reads are one multicall per cycle; the only writes are `setQuoteStartTick` (one quote) and
 // `batchSetQuoteStartTicks` (several, sorted by address), simulated first, sent with a fixed gas limit per quote and a
 // capped fee. The key signs nothing else: there is no generic send here. Without a key the chain is read-only
 // (src/plan.ts): it simulates as a given address and refuses to send.

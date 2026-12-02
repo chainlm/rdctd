@@ -1,24 +1,22 @@
 // The container entry's network guard (scripts/indexer-entry.mjs): which chain a container is set to, and the claim
 // that keeps one database to one chain. The SQL itself is exercised against Postgres in the deploy check
-// (deploy/coolify/README.md, "Ağ koruması"); here a recording client stands in for it.
+// (deploy/coolify/README.md); here a recording client stands in for it.
 // Run: pnpm --filter @rdctd/indexer test
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 // @ts-expect-error: a plain .mjs script without types
 import { chainIdOf, claimNetwork } from '../../../scripts/indexer-entry.mjs'
 
-test('testnet is the default chain; mainnet needs its own chain id', () => {
-  assert.equal(chainIdOf({}), 91342)
-  assert.equal(chainIdOf({ PONDER_CHAIN: 'giwa-sepolia', GIWA_CHAIN_ID: '1' }), 91342)
-  assert.equal(chainIdOf({ PONDER_CHAIN: 'giwa', GIWA_CHAIN_ID: '91341' }), 91341)
-  assert.throws(() => chainIdOf({ PONDER_CHAIN: 'giwa' }), /GIWA_CHAIN_ID/)
-  assert.throws(() => chainIdOf({ PONDER_CHAIN: 'giwa', GIWA_CHAIN_ID: '91342' }), /GIWA_CHAIN_ID/)
-  assert.throws(() => chainIdOf({ PONDER_CHAIN: 'giwa', GIWA_CHAIN_ID: '31337' }), /GIWA_CHAIN_ID/)
-  assert.throws(() => chainIdOf({ PONDER_CHAIN: 'giwa', GIWA_CHAIN_ID: 'x' }), /GIWA_CHAIN_ID/)
-  assert.throws(() => chainIdOf({ PONDER_CHAIN: 'base' }), /PONDER_CHAIN/)
+test('testnet is the default chain; mainnet is named', () => {
+  assert.equal(chainIdOf({}), 84532)
+  assert.equal(chainIdOf({ PONDER_CHAIN: '' }), 84532)
+  assert.equal(chainIdOf({ PONDER_CHAIN: 'base-sepolia' }), 84532)
+  assert.equal(chainIdOf({ PONDER_CHAIN: 'base' }), 8453)
+  assert.throws(() => chainIdOf({ PONDER_CHAIN: 'giwa' }), /PONDER_CHAIN/)
+  assert.throws(() => chainIdOf({ PONDER_CHAIN: 'mainnet' }), /PONDER_CHAIN/)
 })
 
-/** A client whose ballast_meta.network row holds `held` once something was inserted (or from the start). */
+/** A client whose rdctd_meta.network row holds `held` once something was inserted (or from the start). */
 function fakeClient(held: number | null) {
   const sql: string[] = []
   let row = held
@@ -26,7 +24,7 @@ function fakeClient(held: number | null) {
     sql,
     async query(text: string, params?: unknown[]) {
       sql.push(text.trim().split(/\s+/).slice(0, 3).join(' '))
-      if (text.startsWith('insert into ballast_meta.network') && row === null) row = Number(params![0])
+      if (text.startsWith('insert into rdctd_meta.network') && row === null) row = Number(params![0])
       if (text.startsWith('select chain_id')) return { rows: row === null ? [] : [{ chain_id: String(row) }] }
       return { rows: [] }
     },
@@ -41,12 +39,12 @@ test('an empty database is claimed for the chain that starts first', async () =>
 })
 
 test('the same chain starts again', async () => {
-  const c = fakeClient(91342)
-  await claimNetwork(c, 91342)
+  const c = fakeClient(84532)
+  await claimNetwork(c, 84532)
   assert.ok(!c.sql.includes('rollback'))
 })
 
 test('a database that holds another chain stops the container', async () => {
-  const c = fakeClient(91342)
-  await assert.rejects(claimNetwork(c, 91341), /holds chain 91342's data.*set to chain 91341.*Wipe the database first/)
+  const c = fakeClient(84532)
+  await assert.rejects(claimNetwork(c, 91341), /holds chain 84532's data.*set to chain 91341.*Wipe the database first/)
 })

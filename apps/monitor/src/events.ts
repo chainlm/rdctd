@@ -1,10 +1,9 @@
 // Which on-chain events the monitor watches and how a raw log becomes a typed event. Every owner- or admin-level
 // setter of the launchpad emits one of these (contracts/src/launchpad: LaunchFactory, LaunchFactoryCore,
-// LaunchOperations' TaxPolicyUpdated, LaunchHook's Dojang patch, DojangGate, and the per-launch Dividend trackers the
-// factory administers). FeeEscrow, SwapRouter and LaunchBuyAdapter have no owner and no admin setter.
+// LaunchOperations' TaxPolicyUpdated, LaunchHook, and the per-launch Dividend trackers the factory administers).
+// FeeEscrow, SwapRouter, LaunchBuyAdapter and ShieldRouter have no owner and no admin setter.
 import {
   dividendAbi,
-  dojangGateAbi,
   launchFactoryAbi,
   launchHookAbi,
   type LaunchpadDeployment,
@@ -19,7 +18,7 @@ import {
   type Hex,
 } from 'viem'
 
-export type ContractKind = 'factory' | 'hook' | 'dojangGate' | 'dividend'
+export type ContractKind = 'factory' | 'hook' | 'dividend'
 
 /** Owner-level events by contract. `Launched` is read only as context (a launch's own dividend set-up is not an
  *  admin action); it never raises an alert. */
@@ -47,8 +46,7 @@ export const WATCHED = {
     'ConfigVersionUpdated',
     'Launched',
   ],
-  hook: ['DojangGateUpdated', 'Wired'],
-  dojangGate: ['DojangUpdated', 'SwapRouterUpdated', 'CreatorVerificationUpdated', 'DojangGasUpdated'],
+  hook: ['Wired'],
   // emitted by each launch's own tracker (address not known up front): queried by topic, the emitter is checked
   // against hook.isDividendContract
   dividend: [
@@ -64,7 +62,6 @@ export type WatchedName = (typeof WATCHED)[ContractKind][number]
 const ABIS: Record<ContractKind, Abi> = {
   factory: launchFactoryAbi as Abi,
   hook: launchHookAbi as Abi,
-  dojangGate: dojangGateAbi as Abi,
   dividend: dividendAbi as Abi,
 }
 
@@ -80,14 +77,12 @@ function eventsOf(kind: ContractKind): AbiEvent[] {
 export const EVENT_ABIS: Record<ContractKind, AbiEvent[]> = {
   factory: eventsOf('factory'),
   hook: eventsOf('hook'),
-  dojangGate: eventsOf('dojangGate'),
   dividend: eventsOf('dividend'),
 }
 
 export const TOPICS: Record<ContractKind, Hex[]> = {
   factory: EVENT_ABIS.factory.map((e) => toEventSelector(e)),
   hook: EVENT_ABIS.hook.map((e) => toEventSelector(e)),
-  dojangGate: EVENT_ABIS.dojangGate.map((e) => toEventSelector(e)),
   dividend: EVENT_ABIS.dividend.map((e) => toEventSelector(e)),
 }
 
@@ -113,12 +108,10 @@ export interface ChainEvent {
 
 /** The fixed contracts of a deployment, by lowercase address. */
 export function contractMap(d: LaunchpadDeployment): Map<string, ContractKind> {
-  const m = new Map<string, ContractKind>([
+  return new Map<string, ContractKind>([
     [d.factory.toLowerCase(), 'factory'],
     [d.hook.toLowerCase(), 'hook'],
   ])
-  if (BigInt(d.dojangGate) !== 0n) m.set(d.dojangGate.toLowerCase(), 'dojangGate')
-  return m
 }
 
 /** Decodes a log of a known contract (or, with `asDividend`, of a dividend tracker). Undefined for anything else:

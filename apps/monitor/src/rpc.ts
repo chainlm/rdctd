@@ -1,8 +1,7 @@
-// RPC_URL as an ordered list (paid endpoint first, the public one behind it): parsing and the viem transport. Shared
-// by the bot (src/launcher.ts) and the monitor (src/monitor/chain.ts).
+// RPC_URL as an ordered list (paid endpoint first, the public one behind it): parsing and the viem transport.
 import { fallback, http, type Transport } from 'viem'
 
-export const DEFAULT_RPC_URL = 'https://sepolia-rpc.giwa.io'
+export const DEFAULT_RPC_URL = 'https://sepolia.base.org'
 
 /** A comma-separated, ordered list of http(s) URLs; unset or empty = `fallbackUrl`. */
 export function parseRpcUrls(

@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ACCOUNT_CAP, buildEvent, createHub, decodeCheckpoint, frame, ROW_CAP, startPoller, TOKEN_CAP, type TickRows } from '../src/api/live.ts'
 
-const cp = (t: number, b: number) => `${String(t).padStart(10, '0')}${'91342'.padStart(16, '0')}${String(b).padStart(16, '0')}${'0'.repeat(16)}9${'0'.repeat(16)}`
+const cp = (t: number, b: number) => `${String(t).padStart(10, '0')}${'84532'.padStart(16, '0')}${String(b).padStart(16, '0')}${'0'.repeat(16)}9${'0'.repeat(16)}`
 const addr = (n: number) => `0x${n.toString(16).padStart(40, '0')}`
 const empty: TickRows = { trades: [], launches: [], claims: [], ann: [] }
 

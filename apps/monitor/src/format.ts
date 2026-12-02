@@ -17,12 +17,6 @@ export interface Snapshot {
   tickSpacing?: number
   configVersion?: string
   policy?: PolicyJson
-  dojangGate?: Address
-  dojang?: Address
-  attesters?: Hex[]
-  swapRouter?: Address
-  dojangGas?: string
-  creatorsMustBeVerified?: boolean
 }
 
 export type PolicyJson = Omit<TaxPolicy, 'minimumDividendHoldingRequirement'> & {
@@ -274,26 +268,8 @@ export function describeEvent(e: ChainEvent, snap: Snapshot, ctx: FormatContext)
       return t(`creator admin revoked: ${a(x.previousCreatorAdmin)}`)
     case 'ConfigVersionUpdated':
       return t(`config version → ${x.newConfigVersion}`)
-    case 'DojangGateUpdated':
-      return t(`hook's Dojang gate: ${addr(snap.dojangGate)} → ${addr(a(x.gate))}`, true)
     case 'Wired':
       return t(`hook wired: factory ${a(x.factory)}, fee escrow ${a(x.feeEscrow)}`, true, ['deployer'])
-    case 'DojangUpdated': {
-      const att = (list: readonly string[] | undefined) =>
-        list === undefined ? '?' : list.length ? `[${list.map(shortHex).join(', ')}]` : '[] (feature off)'
-      return t([
-        `Dojang contract: ${addr(snap.dojang)} → ${addr(a(x.dojang))}`,
-        `Dojang attesters: ${att(snap.attesters)} → ${att(x.attesters as readonly Hex[])}`,
-      ])
-    }
-    case 'SwapRouterUpdated':
-      return t(`Dojang gate's trusted swap router: ${addr(snap.swapRouter)} → ${addr(a(x.swapRouter))}`)
-    case 'CreatorVerificationUpdated':
-      return t(
-        `verified creators only: ${snap.creatorsMustBeVerified === undefined ? '?' : snap.creatorsMustBeVerified ? 'on' : 'off'} → ${x.required ? 'on' : 'off'}`,
-      )
-    case 'DojangGasUpdated':
-      return t(`Dojang gas cap: ${snap.dojangGas ?? '?'} → ${x.gas}`)
     case 'EmergencyWithdrawal':
       return t(
         `EMERGENCY WITHDRAWAL from dividend tracker ${e.address}: ${tokenAmount(x.amount as bigint, a(x.asset), ctx)} to ${a(x.recipient)}`,
@@ -351,16 +327,6 @@ export function applyEvent(s: Snapshot, e: ChainEvent): Snapshot {
       return { ...s, creatorAdmin: a(x.newCreatorAdmin), pendingCreatorAdmin: zeroAddress }
     case 'CreatorAdminRevoked':
       return { ...s, creatorAdmin: zeroAddress, pendingCreatorAdmin: zeroAddress }
-    case 'DojangGateUpdated':
-      return { ...s, dojangGate: a(x.gate) }
-    case 'DojangUpdated':
-      return { ...s, dojang: a(x.dojang), attesters: [...(x.attesters as Hex[])] }
-    case 'SwapRouterUpdated':
-      return { ...s, swapRouter: a(x.swapRouter) }
-    case 'CreatorVerificationUpdated':
-      return { ...s, creatorsMustBeVerified: !!x.required }
-    case 'DojangGasUpdated':
-      return { ...s, dojangGas: String(x.gas) }
     default:
       return s
   }
@@ -421,11 +387,7 @@ export function formatTx(
     else {
       lines.push(...d.lines.map((l, i) => (i === 0 ? `• ${l}` : `  ${l}`)))
       contracts.add(
-        e.contract === 'dividend'
-          ? 'dividend tracker'
-          : e.contract === 'dojangGate'
-            ? 'Dojang gate'
-            : e.contract,
+        e.contract === 'dividend' ? 'dividend tracker' : e.contract,
       )
       if (e.name !== 'QuoteStartTickUpdated') onlyTicks = false
     }

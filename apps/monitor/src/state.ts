@@ -1,6 +1,6 @@
 // The monitor's persisted position: the next block to scan, the last transaction already alerted inside a
 // half-done range (so a restart neither misses nor repeats an alert), and the settings snapshot old -> new values are
-// read from. One JSON value in ballast_app.xbot_state under `monitor:<chainId>`: no new table.
+// read from. One JSON value in rdctd_app.monitor_state under `monitor:<chainId>`.
 import type pg from 'pg'
 import type { Snapshot } from './format.ts'
 
@@ -56,20 +56,33 @@ export function decodeState(raw: string | undefined): MonitorState | undefined {
 
 export const stateKey = (chainId: number) => `monitor:${chainId}`
 
-/** In ballast_app.xbot_state (created by the bot's migrations, which run before the monitor starts). */
+/** In rdctd_app.monitor_state, created on first use. */
 export function pgStateStore(pool: pg.Pool, chainId: number): StateStore {
   const key = stateKey(chainId)
+  let ready: Promise<unknown> | undefined
+  const table = () =>
+    (ready ??= pool
+      .query(
+        `create schema if not exists rdctd_app;
+         create table if not exists rdctd_app.monitor_state (
+           key text primary key,
+           value text not null,
+           updated_at timestamptz not null default now())`,
+      )
+      .catch((e) => {
+        ready = undefined
+        throw e
+      }))
   return {
     async load() {
-      const r = await pool.query<{ value: string }>(
-        `select value from ballast_app.xbot_state where key = $1`,
-        [key],
-      )
+      await table()
+      const r = await pool.query<{ value: string }>(`select value from rdctd_app.monitor_state where key = $1`, [key])
       return decodeState(r.rows[0]?.value)
     },
     async save(s) {
+      await table()
       await pool.query(
-        `insert into ballast_app.xbot_state (key, value) values ($1, $2)
+        `insert into rdctd_app.monitor_state (key, value) values ($1, $2)
          on conflict (key) do update set value = excluded.value, updated_at = now()`,
         [key, encodeState(s)],
       )

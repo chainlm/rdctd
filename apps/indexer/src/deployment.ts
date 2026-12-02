@@ -10,9 +10,11 @@ export interface IndexerDeployment {
   poolManager: Address
   stateView: Address
   announcements: Address
-  dojangGate: Address
   weth: Address
-  ballast: Address
+  genesis: Address
+  shieldRouter: Address
+  incoWrapperFactory: Address
+  incoCommonVault: Address
   swapRouter: Address
   launchBuyAdapter: Address
   claimHelper: Address
@@ -23,8 +25,9 @@ export interface IndexerDeployment {
 }
 
 const KEYS = [
-  'factory', 'hook', 'escrow', 'poolManager', 'stateView', 'announcements', 'dojangGate', 'weth', 'ballast', 'swapRouter',
-  'launchBuyAdapter', 'claimHelper', 'tokenDeployer', 'dividendDeployer', 'dividendImpl',
+  'factory', 'hook', 'escrow', 'poolManager', 'stateView', 'announcements', 'weth', 'genesis', 'swapRouter',
+  'launchBuyAdapter', 'claimHelper', 'tokenDeployer', 'dividendDeployer', 'dividendImpl', 'shieldRouter', 'incoWrapperFactory',
+  'incoCommonVault',
 ] as const
 
 const cache = new Map<number, IndexerDeployment>()

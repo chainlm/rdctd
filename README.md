@@ -19,10 +19,10 @@ Kararlar: [docs/DECISIONS.md](docs/DECISIONS.md) · Mimari ve güncel durum: [do
 ```
 contracts/       Foundry: src/launchpad (çekirdek + periphery), script, test
 packages/sdk/    @rdctd/sdk: ABI'ler, deployment'lar, yardımcılar, şifreli katman
-apps/indexer/    Ponder + API            (henüz Base'e uyarlanmadı)
-apps/keeper/     açılış fiyatı güncelleyici (henüz Base'e uyarlanmadı)
-apps/monitor/    yönetici olay izleme     (henüz Base'e uyarlanmadı)
-deploy/          sunucu düzeni            (henüz uyarlanmadı)
+apps/indexer/    Ponder + API
+apps/keeper/     açılış fiyatı güncelleyici
+apps/monitor/    yönetici olay izleme
+deploy/          sunucu düzeni (henüz Base'e uyarlanmadı)
 scripts/         deploy, doğrulama, logo sabitleme
 ```
 

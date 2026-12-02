@@ -285,12 +285,12 @@ const TOKEN_META = {
  * How far the index trails the chain: the last indexed block (Ponder's own /status) against the chain head read
  * through the RPC, plus the newest trade. Ponder's built-in /health and /ready stay as they are.
  *
- * Which index answers: on the server the public API is `ponder serve` on the views schema `ballast_live`, whose views
- * point at the live indexer slot's schema `ballast_<slot>_<indexing id>` (deploy/coolify/README.md); an indexer
+ * Which index answers: on the server the public API is `ponder serve` on the views schema `rdctd_live`, whose views
+ * point at the live indexer slot's schema `rdctd_<slot>_<indexing id>` (deploy/coolify/README.md); an indexer
  * process reads its own schema. `schema`, `slot` and `indexing` name that schema, so the deploy workflow can tell
  * which slot is live and when a new one has taken over. `build` and `source` are the image of the process answering.
  */
-const SLOT_SCHEMA = /^ballast_(?:(blue|green)_)?([0-9a-f]{12})$/
+const SLOT_SCHEMA = /^rdctd_(?:(blue|green)_)?([0-9a-f]{12})$/
 app.get('/lag', async (c) => {
   const now = nowS()
   const [status, head, [last], live] = await Promise.all([
@@ -576,7 +576,7 @@ app.get('/tokens/:address/trades', async (c) => {
   const rows = await db
     .select()
     .from(schema.trade)
-    .where(and(eq(schema.trade.token, lower(a)), eq(schema.trade.settled, true), before ? lt(schema.trade.timestamp, before) : undefined))
+    .where(and(eq(schema.trade.token, lower(a)), before ? lt(schema.trade.timestamp, before) : undefined))
     .orderBy(desc(schema.trade.timestamp), desc(schema.trade.logIndex))
     .limit(int(c.req.query('limit'), 50, 100))
   return json(rows)
@@ -651,13 +651,37 @@ app.get('/tokens/:address/fees', async (c) => {
   })
 })
 
+/** ?limit= &before=<unix>: wraps into and unwraps out of the confidential layer, newest first. */
+app.get('/tokens/:address/shield', async (c) => {
+  const a = c.req.param('address')
+  if (!isAddr(a)) return c.json({ error: 'bad address' }, 400)
+  const before = int(c.req.query('before'), 0, 2 ** 32)
+  const rows = await db
+    .select()
+    .from(schema.shieldEvent)
+    .where(and(eq(schema.shieldEvent.token, lower(a)), before ? lt(schema.shieldEvent.timestamp, before) : undefined))
+    .orderBy(desc(schema.shieldEvent.timestamp), desc(schema.shieldEvent.id))
+    .limit(int(c.req.query('limit'), 50, 100))
+  return json(rows)
+})
+
+/** Latest wraps and unwraps across every token. */
+app.get('/shield/recent', async (c) => {
+  const rows = await db
+    .select({ event: schema.shieldEvent, ...TOKEN_META })
+    .from(schema.shieldEvent)
+    .innerJoin(schema.token, eq(schema.token.id, schema.shieldEvent.token))
+    .orderBy(desc(schema.shieldEvent.timestamp), desc(schema.shieldEvent.id))
+    .limit(int(c.req.query('limit'), 30, 50))
+  return json(rows)
+})
+
 /** Latest trades across every token, for the live ticker. */
 app.get('/trades/recent', async (c) => {
   const rows = await db
     .select({ trade: schema.trade, ...TOKEN_META })
     .from(schema.trade)
     .innerJoin(schema.token, eq(schema.token.id, schema.trade.token))
-    .where(eq(schema.trade.settled, true))
     .orderBy(desc(schema.trade.timestamp), desc(schema.trade.id))
     .limit(int(c.req.query('limit'), 30, 50))
   return json(rows)
@@ -690,7 +714,7 @@ app.get('/accounts/:address', async (c) => {
       .select({ trade: schema.trade, ...TOKEN_META })
       .from(schema.trade)
       .innerJoin(schema.token, eq(schema.token.id, schema.trade.token))
-      .where(and(eq(schema.trade.trader, account), eq(schema.trade.settled, true)))
+      .where(and(eq(schema.trade.trader, account)))
       .orderBy(desc(schema.trade.timestamp), desc(schema.trade.id))
       .limit(int(c.req.query('trades'), 50, 200)),
     db
@@ -781,7 +805,7 @@ app.get('/accounts/:address/value', async (c) => {
     db
       .select({ token: schema.trade.token, isBuy: schema.trade.isBuy, tokenAmount: schema.trade.tokenAmount, timestamp: schema.trade.timestamp })
       .from(schema.trade)
-      .where(and(eq(schema.trade.trader, account), eq(schema.trade.settled, true), gte(schema.trade.timestamp, start)))
+      .where(and(eq(schema.trade.trader, account), gte(schema.trade.timestamp, start)))
       .orderBy(desc(schema.trade.timestamp))
       .limit(5_000),
   ])
@@ -878,9 +902,9 @@ async function liveTick(prevCp: string, prevTs: number) {
 const LIVE_TICK_MS = Math.max(100, Number(process.env.LIVE_TICK_MS) || 300)
 // Ponder dev reloads this module on every edit: the previous copy's poller and streams are stopped first.
 type LiveState = { poller: Poller; hub: Hub }
-const g = globalThis as typeof globalThis & { __ballastLive?: LiveState }
-g.__ballastLive?.poller.stop()
-g.__ballastLive?.hub.stop()
+const g = globalThis as typeof globalThis & { __rdctdLive?: LiveState }
+g.__rdctdLive?.poller.stop()
+g.__rdctdLive?.hub.stop()
 const hub = createHub({
   maxClients: Number(process.env.LIVE_MAX_CLIENTS) || 2_000,
   maxPerIp: Number(process.env.LIVE_MAX_PER_IP) || 8,
@@ -895,7 +919,7 @@ const poller = startPoller({
   },
   onError: (err) => console.warn(`live: tick failed (${err instanceof Error ? err.message : String(err)})`),
 })
-g.__ballastLive = { poller, hub }
+g.__rdctdLive = { poller, hub }
 
 /**
  * GET /live: a Server-Sent Events stream. First `hello` ({ b, t, c }: newest indexed block, its time, and the block of

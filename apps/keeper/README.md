@@ -82,8 +82,8 @@ floor landed more than half a spacing low.
 | Variable                      | Default                       | Meaning                                                  |
 | ----------------------------- | ----------------------------- | -------------------------------------------------------- |
 | `KEEPER_PRIVATE_KEY`          | unset (idle)                  | The dedicated price-updater key. Never logged.           |
-| `RPC_URL`                     | `https://sepolia-rpc.giwa.io` | GIWA RPC (logged as its host only).                      |
-| `LAUNCHPAD_NETWORK`           | `giwa-sepolia`                | `giwa` for mainnet (then `CHAIN_ID`, `EXPLORER_URL`).    |
+| `RPC_URL`                     | `https://sepolia.base.org`    | The chain's RPC (logged as its host only).               |
+| `LAUNCHPAD_NETWORK`           | `base-sepolia`                | `base` for mainnet.                                      |
 | `CHAIN_ID`, `EXPLORER_URL`    |                               | Mainnet only, as in the other services.                  |
 | `INDEXER_URL`                 | unset                         | Indexer API (`/quotes`, `/lag`); unset: ETH, WETH and `fixedUsd` quotes only. |
 | `KEEPER_TARGET_MCAP_USD`      | `5000`                        | Target opening market cap, every quote.                  |
@@ -101,18 +101,18 @@ floor landed more than half a spacing low.
 | `KEEPER_MAX_PRICE_JUMP_BPS`   | `2000`                        | A quote price move per cycle above this waits a cycle.   |
 | `KEEPER_MAX_INDEXER_LAG_S`    | `900`                         | An indexer further behind prices nothing.                |
 | `KEEPER_MAX_FEE_GWEI`         | `1`                           | Cap on `maxFeePerGas` (fractions allowed).               |
-| `L1_RPC_URLS`                 | publicnode, 1rpc.io           | ≥ 2 Ethereum mainnet RPCs for Chainlink, in order.       |
+| `PRICE_RPC_URLS`                 | publicnode, 1rpc.io           | ≥ 2 Ethereum mainnet RPCs for Chainlink, in order.       |
 | `KEEPER_DRY_RUN`              | `1`                           | Only `0`/`false`/`no`/`off` sends transactions.          |
 | `ALERT_WEBHOOK_URL`           | unset                         | https webhook; body `{ text, content }` (Slack/Discord). |
 | `KEEPER_MIN_BALANCE_WEI`      | `1000000000000000`            | Low-balance alert threshold (0.001 ETH).                 |
 | `KEEPER_ALERT_COOLDOWN_S`     | `21600`                       | One alert per kind per this many seconds.                |
 | `PORT`, `HEALTH_HOST`         | `8080`, `127.0.0.1`           | Internal `/health`.                                      |
 
-Invalid settings stop the process at start. Example override (BALLAST opening at $4,800 with room for bigger moves, a
+Invalid settings stop the process at start. Example override (GENESIS opening at $4,800 with room for bigger moves, a
 stablecoin pinned at $1):
 
 ```sh
-KEEPER_QUOTE_OVERRIDES='{"0x27c2c223aa4febd40ccc9c63f7e2ccc3bd92cccc":{"targetMcapUsd":4800,"maxStepSpacings":20},"0x0491d01b7baa35acfd321ba73a2d4c713fae3865":{"fixedUsd":1}}'
+KEEPER_QUOTE_OVERRIDES='{"0x27c2c223aa4febd40ccc9c63f7e2ccc3bd92dc7d":{"targetMcapUsd":4800,"maxStepSpacings":20},"0x0491d01b7baa35acfd321ba73a2d4c713fae3865":{"fixedUsd":1}}'
 ```
 
 ## What would it write now
@@ -122,7 +122,7 @@ there is none), printed as JSON (each quote's price, source, decision, and the c
 owes the day's run, so the plan shows what the daily re-centre would write now (`"daily": true`).
 
 ```sh
-INDEXER_URL=https://api.ballast.exchange pnpm --filter @rdctd/keeper plan
+INDEXER_URL=https://api.rdctd.fun pnpm --filter @rdctd/keeper plan
 ```
 
 ## Turning it on
@@ -138,5 +138,5 @@ INDEXER_URL=https://api.ballast.exchange pnpm --filter @rdctd/keeper plan
 ```sh
 pnpm --filter @rdctd/keeper typecheck
 pnpm --filter @rdctd/keeper test     # the fork test runs only when anvil answers:
-anvil --fork-url https://sepolia-rpc.giwa.io --chain-id 91342 --port 8591   # FORK_RPC_URL overrides
+anvil --fork-url https://sepolia.base.org --chain-id 84532 --port 8591   # FORK_RPC_URL overrides
 ```

@@ -2,11 +2,11 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { indexerQuotes, parseQuoteRow, quoteUsd, type IndexedQuote } from '../src/quotes.ts'
 
-// the live /quotes shape (GIWA Sepolia, 2026-11-28)
+// the /quotes shape of the indexer API
 const LIVE = [
   { id: '0x0000000000000000000000000000000000000000', symbol: 'ETH', decimals: 18, registered: true, startTickToken0Frame: -196600, revision: '1', updatedAt: 1795385298, ethPerUnitWei: '1000000000000000000' },
   { id: '0x0491d01b7baa35acfd321ba73a2d4c713fae3865', symbol: 'USDC', decimals: 6, registered: true, startTickToken0Frame: -398800, revision: '1', updatedAt: 1795817195, ethPerUnitWei: '601726997751186' },
-  { id: '0x27c2c223aa4febd40ccc9c63f7e2ccc3bd92cccc', symbol: 'BALLAST', decimals: 18, registered: true, startTickToken0Frame: -3200, revision: '3', updatedAt: 1795818641, ethPerUnitWei: '4699058485' },
+  { id: '0x27c2c223aa4febd40ccc9c63f7e2ccc3bd92dc7d', symbol: 'GENESIS', decimals: 18, registered: true, startTickToken0Frame: -3200, revision: '3', updatedAt: 1795818641, ethPerUnitWei: '4699058485' },
 ]
 
 test('parseQuoteRow: the live shape; malformed rows are dropped', () => {
@@ -38,7 +38,7 @@ test('quoteUsd: ETH-like, fixed, usd peg, indexer, and the refusals', () => {
   // the indexer priced USDC at Chainlink's 1661.88: with the same ETH/USD it is a dollar
   const p = quoteUsd({ ...base, ethUsdIndexer: 1661.88321903, ethLike: false, indexed: ix() })
   assert.ok(p.ok && Math.abs(p.usd - 1) < 1e-6, JSON.stringify(p))
-  // a tiny price (BALLAST, 4.7e-9 ETH) keeps its precision
+  // a tiny price (GENESIS, 4.7e-9 ETH) keeps its precision
   const b = quoteUsd({ ...base, ethLike: false, indexed: ix({ ethPerUnitWei: 4699058485n }) })
   assert.ok(b.ok && Math.abs(b.usd / (4.699058485e-9 * 1660) - 1) < 1e-12)
   const no = (r: ReturnType<typeof quoteUsd>) => (r.ok ? 'ok' : r.reason)

@@ -1,12 +1,12 @@
-// ETH/USD from two independent sources: Chainlink's ETH/USD aggregator on Ethereum mainnet (through the first of
-// L1_RPC_URLS that answers with a fresh, positive round) and Coinbase's public spot price. The keeper only acts on
+// ETH/USD from two independent sources: Chainlink's ETH/USD aggregator on Base mainnet (through the first of
+// PRICE_RPC_URLS that answers with a fresh, positive round) and Coinbase's public spot price. The keeper only acts on
 // the mean when both are present and agree within 2%; anything else is a skipped cycle, never a guess.
 import { aggregatorAbi, ETH_USD_PRICE_FEED } from '@rdctd/sdk'
 import { createPublicClient, http } from 'viem'
-import { mainnet } from 'viem/chains'
+import { base } from 'viem/chains'
 import { errText, hostOf } from './log.ts'
 
-/** A Chainlink round older than this is refused (the ETH/USD heartbeat is 1 h). */
+/** A Chainlink round older than this is refused (the feed's heartbeat on Base is 20 min). */
 export const MAX_ROUND_AGE_S = 2 * 3600
 /** The two sources must agree within this (relative to their mean). */
 export const MAX_DISAGREEMENT_BPS = 200
@@ -19,7 +19,7 @@ export interface Round {
   updatedAt: bigint
 }
 
-/** One way to read the aggregator (one per L1 RPC); `host` is for logs. */
+/** One way to read the aggregator (one per price RPC); `host` is for logs. */
 export interface ChainlinkReader {
   host: string
   latest(): Promise<Round>
@@ -41,7 +41,7 @@ export type PriceResult =
 
 export function chainlinkReader(rpcUrl: string, feed: `0x${string}` = ETH_USD_PRICE_FEED): ChainlinkReader {
   const client = createPublicClient({
-    chain: mainnet,
+    chain: base,
     transport: http(rpcUrl, { timeout: 10_000, retryCount: 1 }),
   })
   return {
@@ -79,7 +79,7 @@ export async function readEthUsd(deps: PriceDeps): Promise<PriceResult> {
   // Chainlink: the first RPC with a usable round wins; a lagging or failing RPC falls through to the next
   let failure: { reason: PriceFailure; detail: string } = {
     reason: 'chainlink_unavailable',
-    detail: 'no L1 RPC configured',
+    detail: 'no price RPC configured',
   }
   let chainlink: { usd: number; host: string; ageS: number } | undefined
   const nowS = deps.nowS()

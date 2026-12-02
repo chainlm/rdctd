@@ -2,7 +2,7 @@
 # .github/workflows/images.yml; the server only pulls it (deploy/coolify/docker-compose.yml).
 #
 # One image, two roles (ROLE): `indexer` (default) is one blue/green indexer slot (`ponder start`), `api` is the
-# public REST API (`ponder serve` on the views schema ballast_live). scripts/indexer-entry.mjs prepares the database
+# public REST API (`ponder serve` on the views schema rdctd_live). scripts/indexer-entry.mjs prepares the database
 # for the role and prints the ponder arguments; the shell then execs ponder, so ponder gets the container's signals.
 FROM node:22-slim
 WORKDIR /app
@@ -21,7 +21,7 @@ WORKDIR /app/apps/indexer
 ENV NODE_ENV=production
 # BUILD_ID is the git commit the image was built from, SOURCE_ID the hash of the sources the image was built from
 # (/lag → build, source; the deploy workflow waits for the API's source). INDEXING_ID is the hash of what shapes the
-# index (scripts/indexing-id.sh): an indexer slot names its schema ballast_<slot>_<first 12 of it>, so an image whose
+# index (scripts/indexing-id.sh): an indexer slot names its schema rdctd_<slot>_<first 12 of it>, so an image whose
 # change cannot alter the index (the REST API, docs, other apps) resumes its slot's schema in seconds, and only a real
 # indexing change indexes into a new schema, in the other slot, while the live one keeps serving.
 ARG BUILD_ID=local

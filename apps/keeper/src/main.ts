@@ -75,7 +75,7 @@ async function main() {
     factory: deployment.factory,
     maxFeeWei: cfg.maxFeeWei,
   })
-  const readers = cfg.l1RpcUrls.map((u) => chainlinkReader(u))
+  const readers = cfg.priceRpcUrls.map((u) => chainlinkReader(u))
   const spot = coinbaseSpot()
   keeper = createKeeper({
     chain,

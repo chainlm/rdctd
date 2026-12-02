@@ -68,9 +68,7 @@ export interface PollResult {
 export function createScanner(deps: ScannerDeps) {
   const contracts = contractMap(deps.deployment)
   const fixed = [...contracts.keys()].map((a) => getAddress(a))
-  const fixedTopics = [
-    ...new Set([...TOPICS.factory, ...TOPICS.hook, ...(contracts.size > 2 ? TOPICS.dojangGate : [])]),
-  ]
+  const fixedTopics = [...new Set([...TOPICS.factory, ...TOPICS.hook])]
   const cap = hourlyCap(deps.maxAlertsPerHour, deps.now)
   let state: MonitorState | undefined
   let span = BigInt(Math.max(1, Math.floor(deps.maxBlockRange)))
@@ -133,7 +131,7 @@ export function createScanner(deps: ScannerDeps) {
         severity: 'warning',
         text:
           `${deps.ctx.network}: ${suppressed.length} more owner transaction(s) in blocks ${first.blockNumber}–${suppressed.at(-1)!.blockNumber} ` +
-          `not sent (hourly cap ${deps.maxAlertsPerHour}); each is in the xbot log as monitor.event. First: ${txLink(first.txHash, deps.ctx as FormatContext)}`,
+          `not sent (hourly cap ${deps.maxAlertsPerHour}); each is in the log as monitor.event. First: ${txLink(first.txHash, deps.ctx as FormatContext)}`,
       })
       if (ok) alerts++
       suppressed.length = 0

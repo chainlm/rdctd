@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prints the indexing id: a hash of everything that decides what the indexer writes into its database, and nothing
-# else. The indexer names its schema after it (ballast_<slot>_<first 12>, scripts/indexer-entry.mjs), so:
+# else. The indexer names its schema after it (rdctd_<slot>_<first 12>, scripts/indexer-entry.mjs), so:
 #   - a change that cannot alter the index or how a slot runs (the REST API in apps/indexer/src/api, tests, READMEs,
 #     the web app, the bot, ...) keeps the id: the live slot is not touched at all (deploy/coolify/rollout.sh), only
 #     the api container takes the new image;

@@ -106,7 +106,7 @@ test('first cycle after a deploy: the floored deploy tick is in band at the depl
   }
 })
 
-test('the live GIWA Sepolia deploy tick (-196600) is consistent with a ~$1,720 deploy price', () => {
+test('a deploy tick of -196600 is consistent with a ~$1,720 deploy price', () => {
   assert.equal(deployOpeningTick(5000, 1720), -196_600)
   assert.equal(
     decide(

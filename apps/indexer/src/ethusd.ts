@@ -1,23 +1,16 @@
-// Chainlink's ETH/USD (Ethereum mainnet) as it stood at a past moment, for quote assets pegged to the dollar
-// (src/quotes.ts, kind 'usd'). GIWA has no price feed of its own.
+// Chainlink's ETH/USD on Base mainnet as it stood at a past moment, for quote assets pegged to the dollar
+// (src/quotes.ts, kind 'usd': USDC). The testnet reads the mainnet feed too.
 //
-// The moment of a GIWA block is the Ethereum block it builds on: the L1Block predeploy's `timestamp()` read at that
-// block, so the same block always gives the same moment. The answer at that moment is found by a binary search over
-// the feed's rounds (getRoundData on the current state: no archive node needed), so an index rebuilt later gives the
-// same prices. Moments are rounded down to 5 minutes and cached; a live block costs one or two reads (the last rounds
-// are looked at first), an old one about 20.
+// The moment of a block is its own timestamp. The answer at that moment is found by a binary search over the feed's
+// rounds (getRoundData on the current state: no archive node needed), so an index rebuilt later gives the same
+// prices. Moments are rounded down to 5 minutes and cached; a live block costs one or two reads (the last rounds are
+// looked at first), an old one about 20.
 //
-// When Ethereum cannot be reached the last answer found is used (a slightly wrong price rather than a stopped index);
+// When the feed cannot be reached the last answer found is used (a slightly wrong price rather than a stopped index);
 // with none at all the asset reads 0 until the next lookup. Rounds older than the feed's current phase are not searched:
 // such a moment gets the phase's first answer.
-import { createPublicClient, http, type Address } from 'viem'
+import { createPublicClient, http } from 'viem'
 import { aggregatorAbi, ETH_USD_PRICE_FEED, ethUsdPriceRpcUrl } from '@rdctd/sdk'
-
-/** OP Stack predeploy: the Ethereum block an L2 block builds on. */
-export const L1_BLOCK = '0x4200000000000000000000000000000000000015' as Address
-export const l1BlockAbi = [
-  { type: 'function', name: 'timestamp', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint64' }] },
-] as const
 
 const BUCKET = 300n
 
@@ -71,7 +64,7 @@ async function retry<T>(f: () => Promise<T>, tries = 3): Promise<T> {
   }
 }
 
-const client = createPublicClient({ transport: http(ethUsdPriceRpcUrl(process.env.L1_RPC_URL)) })
+const client = createPublicClient({ transport: http(ethUsdPriceRpcUrl(process.env.PRICE_RPC_URL)) })
 
 const feed: RoundReader = {
   async latest() {

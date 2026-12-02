@@ -10,7 +10,7 @@ import type { IndexedQuote, QuoteList } from '../src/quotes.ts'
 import { ETH, fakeChain, POLICY, quote, revert } from './helpers.ts'
 
 const USDC = '0x0491d01b7baa35acfd321ba73a2d4c713fae3865' as Address
-const BALLAST = '0x27c2c223aa4febd40ccc9c63f7e2ccc3bd92cccc' as Address
+const GENESIS = '0x27c2c223aa4febd40ccc9c63f7e2ccc3bd92dc7d' as Address
 const OTHER = '0x1234567890123456789012345678901234567890' as Address
 const T0 = 1_800_000_000_000
 const GAP = POLICY.minGapS * 1000
@@ -25,14 +25,14 @@ function rig(settings: Partial<KeeperSettings> = {}) {
     quotes: [
       quote({ address: ETH, startTick: tickAt(2000), revision: 3n }),
       quote({ address: USDC, decimals: 6, startTick: tickAt(1, 6), revision: 1n }),
-      quote({ address: BALLAST, startTick: tickAt(1e-5), revision: 5n }),
+      quote({ address: GENESIS, startTick: tickAt(1e-5), revision: 5n }),
     ],
   })
   const clock = { now: T0 }
   const alerts: string[] = []
   const state = {
     ethUsd: 2000,
-    usd: { [USDC]: 1, [BALLAST]: 1e-5 } as Record<string, number>,
+    usd: { [USDC]: 1, [GENESIS]: 1e-5 } as Record<string, number>,
     extra: [] as IndexedQuote[],
     indexer: 'up' as 'up' | 'down',
     lagS: 3 as number | null,
@@ -47,7 +47,7 @@ function rig(settings: Partial<KeeperSettings> = {}) {
       registered: true,
       ethPerUnitWei: ethPer(state.usd[address]!, state.ethUsd),
     })
-    return { ok: true, quotes: [row(USDC, 'USDC'), row(BALLAST, 'BALLAST'), ...state.extra], lagS: state.lagS }
+    return { ok: true, quotes: [row(USDC, 'USDC'), row(GENESIS, 'GENESIS'), ...state.extra], lagS: state.lagS }
   }
   const keeper = createKeeper({
     chain,
@@ -100,7 +100,7 @@ test('in band everywhere: discovery, chain reads for all three, nothing sent', a
     [
       ['ETH', 'hold'],
       ['USDC', 'hold'],
-      ['BALLAST', 'hold'],
+      ['GENESIS', 'hold'],
     ],
   )
   assert.equal(r.chain.simulated.length, 0)
@@ -109,16 +109,16 @@ test('in band everywhere: discovery, chain reads for all three, nothing sent', a
 
 test('several drifted quotes: ONE batch, sorted by address, each with its read revision and its own tick', async () => {
   const r = rig()
-  // ETH +10%, BALLAST +10% in dollars; USDC stays a dollar
+  // ETH +10%, GENESIS +10% in dollars; USDC stays a dollar
   const rep = await settle(r, () => {
     r.state.ethUsd = 2200
-    r.state.usd[BALLAST] = 1.1e-5
+    r.state.usd[GENESIS] = 1.1e-5
   })
   assert.equal(r.chain.sentBatches.length, 1)
   const batch = r.chain.sentBatches[0]!
   assert.deepEqual(
     batch.map((u) => u.quote),
-    [ETH, BALLAST],
+    [ETH, GENESIS],
     'USDC is still in band; the rest is sorted ascending',
   )
   assert.deepEqual(
@@ -142,14 +142,14 @@ test('sorting is by uint160, not by discovery order', async () => {
   r.state.extra = [{ address: OTHER, symbol: 'OTH', registered: true, ethPerUnitWei: ethPer(3e-4, 2000) }]
   await settle(r, () => {
     r.state.ethUsd = 2200
-    r.state.usd[BALLAST] = 1.1e-5
+    r.state.usd[GENESIS] = 1.1e-5
     // OTHER's price is fixed in ETH: +10% in dollars with ETH
     r.state.extra = [{ address: OTHER, symbol: 'OTH', registered: true, ethPerUnitWei: ethPer(3e-4, 2000) }]
   })
   const batch = r.chain.sentBatches[0]!
   assert.deepEqual(
     batch.map((u) => u.quote),
-    [ETH, OTHER, BALLAST],
+    [ETH, OTHER, GENESIS],
   )
   for (let i = 1; i < batch.length; i++) assert.ok(BigInt(batch[i - 1]!.quote) < BigInt(batch[i]!.quote))
 })
@@ -157,23 +157,23 @@ test('sorting is by uint160, not by discovery order', async () => {
 test('a single drifted quote is a plain one-quote write', async () => {
   const r = rig()
   await settle(r, () => {
-    r.state.usd[BALLAST] = 1.15e-5
+    r.state.usd[GENESIS] = 1.15e-5
   })
   assert.equal(r.chain.sentBatches.length, 1)
-  assert.deepEqual(r.chain.sentBatches[0], [{ quote: BALLAST, tick: tickAt(1.15e-5), expectedRevision: 5n }])
+  assert.deepEqual(r.chain.sentBatches[0], [{ quote: GENESIS, tick: tickAt(1.15e-5), expectedRevision: 5n }])
 })
 
 test('a stale revision named in the batch revert: that quote backs off, the rest go out in one transaction', async () => {
   const r = rig()
-  r.chain.simulateError = (us) => (us.some((u) => u.quote === BALLAST) ? revert('StaleQuoteRevision', BALLAST) : undefined)
+  r.chain.simulateError = (us) => (us.some((u) => u.quote === GENESIS) ? revert('StaleQuoteRevision', GENESIS) : undefined)
   await settle(r, () => {
     r.state.ethUsd = 2200
-    r.state.usd[BALLAST] = 1.1e-5
+    r.state.usd[GENESIS] = 1.1e-5
     r.state.usd[USDC] = 1.05 // a depeg, for the test's sake
   })
   assert.equal(r.chain.simulated.length, 2)
   assert.deepEqual(r.chain.sentBatches.map((b) => b.map((u) => u.quote)), [[ETH, USDC]])
-  assert.equal(r.keeper.quotes.get(BALLAST)!.backoffUntilMs, r.clock.now + STALE_BACKOFF_MS)
+  assert.equal(r.keeper.quotes.get(GENESIS)!.backoffUntilMs, r.clock.now + STALE_BACKOFF_MS)
   assert.deepEqual(r.alerts, [])
 })
 
@@ -183,12 +183,12 @@ test('a batch revert that names no quote: each is tried alone, the failing one b
     us.some((u) => u.quote === USDC) ? revert('MisalignedStartTick') : undefined
   await settle(r, () => {
     r.state.ethUsd = 2200
-    r.state.usd[BALLAST] = 1.1e-5
+    r.state.usd[GENESIS] = 1.1e-5
     r.state.usd[USDC] = 1.05
   })
   // the batch of three, then each alone, then the two good ones together
   assert.equal(r.chain.simulated.length, 5)
-  assert.deepEqual(r.chain.sentBatches.map((b) => b.map((u) => u.quote)), [[ETH, BALLAST]])
+  assert.deepEqual(r.chain.sentBatches.map((b) => b.map((u) => u.quote)), [[ETH, GENESIS]])
   assert.ok(r.keeper.quotes.get(USDC)!.backoffUntilMs > r.clock.now)
   assert.equal(r.alerts.length, 1)
   assert.match(r.alerts[0]!, /USDC.*MisalignedStartTick/)
@@ -201,8 +201,8 @@ test('indexer down: ETH is still kept current, indexer-priced quotes are refused
     r.state.indexer = 'down'
   })
   assert.deepEqual(r.chain.sentBatches, [[{ quote: ETH, tick: tickAt(2200), expectedRevision: 3n }]])
-  const ballast = rep.decisions.find((d) => d.quote === 'BALLAST')!
-  assert.equal(ballast.decision.kind === 'refuse' && ballast.decision.reason, 'stale_price')
+  const genesis = rep.decisions.find((d) => d.quote === 'GENESIS')!
+  assert.equal(genesis.decision.kind === 'refuse' && genesis.decision.reason, 'stale_price')
   // three failed reads in a row: an alert
   r.advance(GAP)
   await r.keeper.cycle()
@@ -215,10 +215,10 @@ test('indexer lagging: its prices are stale; a fixedUsd override needs no indexe
   const r = rig({ overrides: { [USDC]: { fixedUsd: 1.05 } } })
   const rep = await settle(r, () => {
     r.state.lagS = 5000
-    r.state.usd[BALLAST] = 1.2e-5
+    r.state.usd[GENESIS] = 1.2e-5
   })
   const kinds = Object.fromEntries(rep.decisions.map((d) => [d.quote, d.decision]))
-  assert.equal(kinds.BALLAST!.kind === 'refuse' && kinds.BALLAST!.reason, 'stale_price')
+  assert.equal(kinds.GENESIS!.kind === 'refuse' && kinds.GENESIS!.reason, 'stale_price')
   assert.equal(kinds.USDC!.kind, 'update')
   assert.deepEqual(r.chain.sentBatches.map((b) => b.map((u) => u.quote)), [[USDC]])
   assert.equal(r.chain.sentBatches[0]![0]!.tick, tickAt(1.05, 6))
@@ -230,9 +230,9 @@ test('no price source: refused with one alert per cooldown, the others are still
   r.state.extra = [{ address: OTHER, symbol: 'NOPRICE', registered: true, ethPerUnitWei: 0n }]
   await settle(r, () => {
     r.state.ethUsd = 2200
-    r.state.usd[BALLAST] = 1.1e-5
+    r.state.usd[GENESIS] = 1.1e-5
   })
-  assert.deepEqual(r.chain.sentBatches.map((b) => b.map((u) => u.quote)), [[ETH, BALLAST]])
+  assert.deepEqual(r.chain.sentBatches.map((b) => b.map((u) => u.quote)), [[ETH, GENESIS]])
   for (let i = 0; i < 5; i++) {
     r.advance(300_000)
     await r.keeper.cycle()
@@ -252,30 +252,30 @@ test('the chain has the last word: listed as registered but not registered on ch
 })
 
 test('skip list and only list', async () => {
-  const skip = rig({ skip: [BALLAST] })
+  const skip = rig({ skip: [GENESIS] })
   await settle(skip, () => {
     skip.state.ethUsd = 2200
-    skip.state.usd[BALLAST] = 1.1e-5
+    skip.state.usd[GENESIS] = 1.1e-5
   })
-  assert.ok(!skip.chain.simulated.flat().some((u) => u.quote === BALLAST))
+  assert.ok(!skip.chain.simulated.flat().some((u) => u.quote === GENESIS))
   assert.deepEqual(skip.chain.sentBatches.map((b) => b.map((u) => u.quote)), [[ETH]])
-  const only = rig({ only: [BALLAST] })
+  const only = rig({ only: [GENESIS] })
   const rep = await settle(only, () => {
     only.state.ethUsd = 2200
-    only.state.usd[BALLAST] = 1.1e-5
+    only.state.usd[GENESIS] = 1.1e-5
   })
-  assert.deepEqual(rep.decisions.map((d) => d.quote), ['BALLAST'])
-  assert.deepEqual(only.chain.sentBatches.map((b) => b.map((u) => u.quote)), [[BALLAST]])
+  assert.deepEqual(rep.decisions.map((d) => d.quote), ['GENESIS'])
+  assert.deepEqual(only.chain.sentBatches.map((b) => b.map((u) => u.quote)), [[GENESIS]])
 })
 
 test('per-quote target: one quote opens at its own market cap', async () => {
-  const r = rig({ overrides: { [BALLAST]: { targetMcapUsd: 4800 } } })
+  const r = rig({ overrides: { [GENESIS]: { targetMcapUsd: 4800 } } })
   r.advance(GAP)
   const rep = await r.keeper.cycle()
-  const b = rep.decisions.find((d) => d.quote === 'BALLAST')!
+  const b = rep.decisions.find((d) => d.quote === 'GENESIS')!
   assert.equal(b.targetMcapUsd, 4800)
   assert.equal(b.decision.kind, 'update')
-  assert.deepEqual(r.chain.sentBatches, [[{ quote: BALLAST, tick: tickAt(1e-5, 18, 4800), expectedRevision: 5n }]])
+  assert.deepEqual(r.chain.sentBatches, [[{ quote: GENESIS, tick: tickAt(1e-5, 18, 4800), expectedRevision: 5n }]])
 })
 
 test('a quote registered later waits a full gap before its first write', async () => {
@@ -297,24 +297,24 @@ test('a quote registered later waits a full gap before its first write', async (
 test('an implausible jump is refused once and written when the next cycle confirms it', async () => {
   const r = rig()
   const rep = await settle(r, () => {
-    r.state.usd[BALLAST] = 1.21e-5
+    r.state.usd[GENESIS] = 1.21e-5
   })
-  const b = rep.decisions.find((d) => d.quote === 'BALLAST')!
+  const b = rep.decisions.find((d) => d.quote === 'GENESIS')!
   assert.equal(b.decision.kind === 'refuse' && b.decision.reason, 'price_jump')
   assert.equal(r.chain.sentBatches.length, 0)
   r.advance(300_000)
   await r.keeper.cycle()
-  assert.deepEqual(r.chain.sentBatches, [[{ quote: BALLAST, tick: tickAt(1.21e-5), expectedRevision: 5n }]])
+  assert.deepEqual(r.chain.sentBatches, [[{ quote: GENESIS, tick: tickAt(1.21e-5), expectedRevision: 5n }]])
 })
 
 test('dry run with several quotes: one batch simulated, nothing sent', async () => {
   const r = rig({ dryRun: true })
   const rep = await settle(r, () => {
     r.state.ethUsd = 2200
-    r.state.usd[BALLAST] = 1.1e-5
+    r.state.usd[GENESIS] = 1.1e-5
   })
   assert.equal(r.chain.sentBatches.length, 0)
-  assert.deepEqual(r.chain.simulated.at(-1)!.map((u) => u.quote), [ETH, BALLAST])
-  assert.deepEqual(rep.updates.map((u) => u.quote), [ETH, BALLAST])
+  assert.deepEqual(r.chain.simulated.at(-1)!.map((u) => u.quote), [ETH, GENESIS])
+  assert.deepEqual(rep.updates.map((u) => u.quote), [ETH, GENESIS])
   assert.deepEqual(rep.sent, [])
 })

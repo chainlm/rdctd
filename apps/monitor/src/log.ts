@@ -1,4 +1,4 @@
-// One JSON line per event on stdout (Coolify keeps the container log). Values under secret-looking keys are masked,
+// One JSON line per event on stdout (the container log). Values under secret-looking keys are masked,
 // and long strings are cut, so a token or key can never end up in the log by accident.
 const SECRET_KEY =
   /(secret|password|authorization|cookie|jwt|bearer|private_?key|api_?key|access_?token|refresh_?token)/i

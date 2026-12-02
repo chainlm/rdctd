@@ -25,9 +25,9 @@ Base
 |---|---|
 | `contracts/` | Base'e uyarlandı; testler ve Base ana ağ fork testi geçiyor. Henüz hiçbir ağa deploy edilmedi. |
 | `packages/sdk` | Base'e uyarlandı; şifreli katmanın çağrı kurucuları (`shield.ts`) eklendi. |
-| `apps/indexer`, `apps/keeper`, `apps/monitor` | Ballast'tan geldiği gibi duruyor: GIWA varsayılanları, Dojang ve builder kodu içeriyor; indexer ve monitor derlenmiyor. Sıradaki iş. |
+| `apps/indexer`, `apps/keeper`, `apps/monitor` | Base'e uyarlandı. Yerel bir Base Sepolia çatalında (anvil) üçü de gerçek deploy'a karşı denendi; canlı ağda henüz çalışmadı. |
 | `apps/web` | Yok. Baştan yazılacak. |
-| `deploy/coolify` | Ballast'ın sunucu düzeni; uyarlanmadı. |
+| `deploy/coolify`, `.github/workflows/images.yml` | Ballast'ın sunucu ve imaj düzeni; uyarlanmadı (monitor'ün Dockerfile'ı da yok). |
 
 ## Kontratlar (`contracts/`)
 
@@ -96,18 +96,30 @@ istemcisi SDK'ya bağımlılık olarak girmez: zincir dışı işleri (bakiye ç
 
 ## Indexer, keeper, monitor (`apps/`)
 
-Henüz uyarlanmadı. Yapılacaklar:
+**Indexer** (Ponder 0.17, Postgres ya da yerelde PGlite, Hono API, SSE `/live`).
 
-- **Indexer** (Ponder, Postgres, Hono API, SSE `/live`):
-  - Ballast her PoolManager `Swap` olayını indeksliyor. Base'in ortak PoolManager'ında bu bütün Base v4 hacmi
-    demektir. İşlem satırı hook'un `Trade` olayından kurulacak, tutarlar aynı işlemin makbuzundaki `Swap`
-    kaydından okunacak.
-  - `trade.trader`, `tx.from` yerine `hookData`'daki ödeyenden gelecek (akıllı cüzdan ve ShieldRouter için doğrusu bu).
-  - Yeni: sarmalayıcı oluşturma, sarma ve açma olayları; token başına şifreli arz (`inferredTotalSupply`).
-  - Silinecek: builder tablosu, Dojang doğrulaması, puan ve X tabloları.
-- **Keeper:** karşı token'ların açılış tick'ini fiyatla günceller; Base varsayılanlarına geçecek.
-- **Monitor:** Ballast'ın X botundan ayrılan yönetici olayı izleyicisi; bot kodundan ve Dojang olaylarından
-  arındırılacak.
+- *PoolManager'a abone olmaz.* Base'in PoolManager'ı ortaktır; `Swap` ve `Initialize` olayları zincirdeki bütün v4
+  havuzlarınındır ve hook'a göre süzülemez. Indexer yalnızca kendi hook'unun olaylarını izler ve her birinin ait olduğu
+  PoolManager kaydını aynı işlemin makbuzundan okur (`src/receipt.ts`): `PoolRegistered` → `Initialize` (havuz
+  satırı), `Trade` → hemen önceki `Swap` (tutarlar, yeni fiyat). Launch ya da işlem başına bir makbuz isteği.
+- *İşlemi yapan.* Hook'un `Trade` olayı ödeyeni içermez (yalnızca router'ı). İşlemi yapan, aynı makbuzdaki token
+  transferinden çıkarılır: alımda PoolManager'dan token'ı alan, satımda PoolManager'a token'ı veren. Al-ve-sar
+  işleminde token ShieldRouter'a gider; o zaman router'ın `Shielded` olayındaki alıcı yazılır.
+- *Şifreli katman.* Sarma, token'ın Inco ortak kasasına transferidir; açma, kasadan çıkan transferdir. İkisi de
+  `shield_event` tablosuna yazılır, token'ın `shieldedSupply` alanı kasanın o token'daki bakiyesidir. Kasa "holder"
+  sayılmaz. Sarmalayıcı adresi fabrikanın `WrapperCreated` olayından gelir. Şifreli bakiyeler arasındaki transferler
+  görünmez ve indekslenmez.
+- *Fiyat.* USDC ile eşleşen launch'ların ETH karşılığı, Base'deki Chainlink ETH/USD beslemesinin o bloktaki
+  değerinden hesaplanır.
+- API: `/tokens`, `/tokens/:a` (içinde `shieldedSupply`, `wrapper`), `/tokens/:a/trades|candles|holders|shield|fees|announcements`,
+  `/trades/recent`, `/shield/recent`, `/accounts/:a`, `/stats*`, `/quotes`, `/policy`, `/prices`, `/lag`, `/live`.
+
+**Keeper.** Karşı token'ların açılış tick'ini fiyatla günceller (`setQuoteStartTick`); varsayılan kuru çalıştırmadır.
+ETH/USD iki kaynaktan gelir: Base'deki Chainlink beslemesi ve Coinbase; ikisi %2 içinde anlaşmazsa döngü atlanır.
+
+**Monitor.** Sahip düzeyindeki zincir olaylarını (sahiplik, vergi politikası, karşı token kayıtları, temettü
+hariç tutmaları) ve servislerin ayakta olup olmadığını izler, bir webhook'a uyarı gönderir. Anahtar görmez, işlem
+göndermez. Konumu `DATABASE_URL` varsa Postgres'te (`rdctd_app.monitor_state`), yoksa bellekte tutar.
 
 Barındırma: indexer, API, keeper ve monitor Docker Compose ile; web Vercel'de.
 

@@ -16,8 +16,7 @@ import { zeroAddress, type Address, type Hex } from 'viem'
 //
 // Automatic, with no entry:
 //   - ETH (0x0) and the deployment's WETH: 1:1.
-//   - A token launched on Ballast (BALLAST, or any other launch used as a quote): its own pool price, through its own
-//     quote, recursively.
+//   - A token launched here and used as a quote: its own pool price, through its own quote, recursively.
 // By entry:
 //   - { kind: 'eth' }: pegged 1:1 to ETH (another wrapped ETH).
 //   - { kind: 'usd' }: pegged 1:1 to the US dollar (a USD stablecoin), at Chainlink's ETH/USD (src/ethusd.ts): as it
@@ -34,14 +33,13 @@ export type QuotePriceSource =
   | { kind: 'v4pool'; poolId: Hex; other: Address; stateView?: Address }
 
 export const QUOTE_PRICE_DEFAULTS: Record<number, Record<string, QuotePriceSource>> = {
-  // GIWA Sepolia. BALLAST (a launch) is priced automatically.
-  91342: {
-    // USDC: the testnet's shared mock "USD Coin (Mock)", 6 decimals; anyone gets 10,000 from its drip(). Not Circle's.
-    '0x0491d01b7baa35acfd321ba73a2d4c713fae3865': { kind: 'usd' },
-  },
+  // Base: Circle's USDC
+  8453: { '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913': { kind: 'usd' } },
+  // Base Sepolia: Circle's testnet USDC
+  84532: { '0x036cbd53842c5426634e7929541ec2318f3dcf7e': { kind: 'usd' } },
 }
 
-/** What a quote is priced by, for the API (`priceKind`): an entry's kind, 'launch' for a Ballast launch priced by its
+/** What a quote is priced by, for the API (`priceKind`): an entry's kind, 'launch' for one of our launches priced by its
  *  own pool, 'none' when nothing prices it. ETH and WETH are 'eth'. */
 export type QuotePriceKind = 'eth' | 'usd' | 'fixed' | 'v4pool' | 'launch' | 'none'
 
@@ -52,7 +50,7 @@ export const ETH_USD_DECIMALS = 8
 export interface PriceReader {
   weth: Address
   stateView: Address
-  /** A Ballast launch: its price (quote base units per 1e18 token units) and its quote, or null when not a launch. */
+  /** One of our launches: its price (quote base units per 1e18 token units) and its quote, or null when not a launch. */
   launch(token: Address): Promise<{ priceWei: bigint; quote: Address } | null>
   decimals(asset: Address): Promise<number>
   /** sqrtPriceX96 of a v4 pool from a StateView, or 0n when it cannot be read. */

@@ -2,7 +2,7 @@
 // service (INDEXER_URL, KEEPER_* …), simulates the would-be call as the factory's current priceUpdater (or the owner
 // while there is none) and prints one line per quote and the call. Nothing is signed or sent: the chain module has no
 // key, and dry run is forced on.
-//   INDEXER_URL=https://api.ballast.exchange pnpm --filter @rdctd/keeper plan
+//   INDEXER_URL=https://api.rdctd.fun pnpm --filter @rdctd/keeper plan
 import { getLaunchpadDeployment, launchFactoryAbi } from '@rdctd/sdk'
 import { createPublicClient, http, zeroAddress, type Address } from 'viem'
 import { createKeeperChain } from './chain.ts'
@@ -31,7 +31,7 @@ async function plan() {
     factory: deployment.factory,
     maxFeeWei: cfg.maxFeeWei,
   })
-  const readers = cfg.l1RpcUrls.map((u) => chainlinkReader(u))
+  const readers = cfg.priceRpcUrls.map((u) => chainlinkReader(u))
   const spot = coinbaseSpot()
   // the clock starts one min gap back, so the plan is not held by the wait a fresh start normally has
   const clock = { now: Date.now() - cfg.policy.minGapS * 1000 }

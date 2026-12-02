@@ -1,6 +1,5 @@
-// The monitor: owner-level on-chain events and liveness, alerting to ALERT_WEBHOOK_URL. Runs inside the always-on
-// xbot process (src/main.ts) as its own loops, whatever XBOT_ENABLED says; `pnpm monitor` (src/monitor-cli.ts) runs it
-// alone. Read-only: it never sends a transaction and never sees a key.
+// The monitor: owner-level on-chain events and liveness, alerting to ALERT_WEBHOOK_URL. Started by src/main.ts.
+// Read-only: it never sends a transaction and never sees a key.
 import { createConditions, createSink, type Logger, type Sink } from './alerts.ts'
 import { createChainReader, type ChainReader } from './chain.ts'
 import { runLiveness, settingsAlerts, type Probe } from './checks.ts'
@@ -15,7 +14,7 @@ export interface MonitorDeps {
   store?: StateStore
   chain?: ChainReader
   sink?: Sink
-  /** The bot's own loop (src/main.ts); unset = not checked. */
+  /** The process's own loop; unset = not checked. */
   self?: () => Probe
   fetchImpl?: typeof fetch
 }

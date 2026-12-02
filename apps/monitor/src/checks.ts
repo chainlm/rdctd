@@ -1,4 +1,4 @@
-// Liveness (HTTP checks, the indexer's lag, the bot's own loop) and the settings that must hold (owner, price
+// Liveness (HTTP checks, the indexer's lag, the monitor's own loop) and the settings that must hold (owner, price
 // updater, protocol fee recipient), all as conditions: an alert once a problem has lasted, a reminder while it
 // lasts, a recovery message when it clears.
 import { isAddressEqual, type Address } from 'viem'
@@ -85,7 +85,7 @@ export async function runLiveness(o: {
   if (o.self) {
     const p = o.self()
     push(
-      o.conditions.update('self', p.ok, { title: 'xbot loop stalled', detail: p.detail, forMs: o.downForMs }),
+      o.conditions.update('self', p.ok, { title: 'monitor loop stalled', detail: p.detail, forMs: o.downForMs }),
     )
   }
   return out

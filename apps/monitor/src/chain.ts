@@ -1,7 +1,6 @@
 // Read-only chain access for the monitor: the head, logs over a block range, a transaction's sender, the settings
 // snapshot (one multicall) and token names. No wallet, no key, no write method.
 import {
-  dojangGateAbi,
   launchFactoryAbi,
   launchHookAbi,
   type LaunchpadDeployment,
@@ -16,7 +15,7 @@ import {
   type Chain,
   type Hex,
 } from 'viem'
-import { rpcTransport } from '../rpc.ts'
+import { rpcTransport } from './rpc.ts'
 import type { RawLog } from './events.ts'
 import { policyJson, type Snapshot, type TokenInfo } from './format.ts'
 
@@ -41,7 +40,6 @@ export function createChainReader(o: {
     transport: rpcTransport(o.rpcUrls, { timeout: 20_000, retryCount: 1 }),
   })
   const d = o.deployment
-  const gate = BigInt(d.dojangGate) !== 0n ? d.dojangGate : undefined
   const dividends = new Map<string, boolean>()
   const tokens = new Map<string, TokenInfo>()
 
@@ -88,7 +86,6 @@ export function createChainReader(o: {
     async snapshot(block) {
       const at = block === undefined ? {} : { blockNumber: block }
       const f = { address: d.factory, abi: launchFactoryAbi } as const
-      const g = gate ? ({ address: gate, abi: dojangGateAbi } as const) : undefined
       const calls = [
         { ...f, functionName: 'owner' },
         { ...f, functionName: 'pendingOwner' },
@@ -101,16 +98,6 @@ export function createChainReader(o: {
         { ...f, functionName: 'tickSpacing' },
         { ...f, functionName: 'configVersion' },
         { ...f, functionName: 'taxPolicy' },
-        { address: d.hook, abi: launchHookAbi, functionName: 'dojangGate' },
-        ...(g
-          ? [
-              { ...g, functionName: 'dojang' },
-              { ...g, functionName: 'attesters' },
-              { ...g, functionName: 'swapRouter' },
-              { ...g, functionName: 'dojangGas' },
-              { ...g, functionName: 'creatorsMustBeVerified' },
-            ]
-          : []),
       ] as const
       const r = (await client.multicall({ contracts: calls as never, allowFailure: true, ...at })) as {
         status: 'success' | 'failure'
@@ -130,14 +117,6 @@ export function createChainReader(o: {
         tickSpacing: v(8) === undefined ? undefined : Number(v(8)),
         configVersion: v(9) === undefined ? undefined : String(v(9)),
         policy: v(10) === undefined ? undefined : policyJson(v(10) as TaxPolicy),
-        dojangGate: ad(11),
-      }
-      if (g) {
-        s.dojang = ad(12)
-        s.attesters = v(13) === undefined ? undefined : [...(v(13) as Hex[])]
-        s.swapRouter = ad(14)
-        s.dojangGas = v(15) === undefined ? undefined : String(v(15))
-        s.creatorsMustBeVerified = v(16) === undefined ? undefined : Boolean(v(16))
       }
       for (const k of Object.keys(s) as (keyof Snapshot)[]) if (s[k] === undefined) delete s[k]
       return s

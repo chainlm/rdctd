@@ -1,5 +1,5 @@
-// Against a local fork of GIWA Sepolia with the live launchpad (contracts/deployments/launchpad/91342.json):
-//   anvil --fork-url https://sepolia-rpc.giwa.io --chain-id 91342 --port 8591
+// Against a local fork of Base Sepolia with the live launchpad (contracts/deployments/launchpad/84532.json):
+//   anvil --fork-url https://sepolia.base.org --chain-id 84532 --port 8591
 // Real factory, real chain module (multicall, simulate, send, receipt); prices and alerts are fakes. The keeper key
 // is a fresh random one funded with anvil_setBalance (anvil's default keys are used by other contracts on this
 // chain). Skipped when the fork is not running (FORK_RPC_URL overrides the address).
@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   getLaunchpadDeployment,
-  giwaSepolia,
+  baseSepolia,
   launchFactoryAbi,
   NATIVE_QUOTE,
   openingMarketCap,
@@ -33,7 +33,7 @@ async function forkUp(): Promise<boolean> {
       signal: AbortSignal.timeout(2_000),
     })
     const j = (await res.json()) as { result?: string }
-    return Number(j.result) === 91342
+    return Number(j.result) === 84532
   } catch {
     return false
   }
@@ -45,8 +45,8 @@ test(
   'keeper against the forked live factory',
   { skip: !up && `no fork at ${RPC}`, timeout: 180_000 },
   async (t) => {
-    const deployment = getLaunchpadDeployment(91342)!
-    const pub = createPublicClient({ chain: giwaSepolia, transport: http(RPC) })
+    const deployment = getLaunchpadDeployment(84532)!
+    const pub = createPublicClient({ chain: baseSepolia, transport: http(RPC) })
     const rpc = (method: string, params: unknown[]) =>
       pub.request({ method: method as never, params: params as never })
     const f = { address: deployment.factory, abi: launchFactoryAbi } as const
@@ -58,7 +58,7 @@ test(
     const mkChain = (k = key) =>
       createKeeperChain({
         rpcUrl: RPC,
-        chain: giwaSepolia,
+        chain: baseSepolia,
         privateKey: k,
         factory: deployment.factory,
         maxFeeWei: 100n * 10n ** 9n,
@@ -116,7 +116,7 @@ test(
       const owner = await pub.readContract({ ...f, functionName: 'owner' })
       await rpc('anvil_impersonateAccount', [owner])
       await fund(owner)
-      const w = createWalletClient({ chain: giwaSepolia, transport: http(RPC), account: owner })
+      const w = createWalletClient({ chain: baseSepolia, transport: http(RPC), account: owner })
       const hash = await w.writeContract({ ...f, functionName: 'setPriceUpdater', args: [keeperAddr] })
       assert.equal((await pub.waitForTransactionReceipt({ hash })).status, 'success')
       await rpc('anvil_stopImpersonatingAccount', [owner])
@@ -218,7 +218,7 @@ test(
       // the quotes the live indexer lists (ETH is the keeper's own); the chain decides which are registered
       const listed: Address[] = [
         '0x0491d01b7baa35acfd321ba73a2d4c713fae3865',
-        '0x27c2c223aa4febd40ccc9c63f7e2ccc3bd92cccc',
+        '0x27c2c223aa4febd40ccc9c63f7e2ccc3bd92dc7d',
       ]
       const read = async (a: Address) => {
         const [cfg, rev] = await Promise.all([

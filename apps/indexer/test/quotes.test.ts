@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { zeroAddress, type Address, type Hex } from 'viem'
 
-const USDC = '0x0491d01b7baa35acfd321ba73a2d4c713fae3865' as Address
+const USDC = '0x036cbd53842c5426634e7929541ec2318f3dcf7e' as Address
 const NEW = '0xabcdefabcdefabcdefabcdefabcdefabcdef0001' as Address
 const OTHER = '0x2222222222222222222222222222222222222222' as Address
 const POOL = `0x${'ab'.repeat(32)}` as Hex
@@ -102,11 +102,11 @@ test('the same address twice (different case) keeps the first', () => {
 })
 
 test('merge: the environment wins, adds new assets, and "none" removes a default', () => {
-  assert.deepEqual(q.mergeQuotePrices(91342, {}), { [USDC]: { kind: 'usd' } })
-  assert.deepEqual(q.mergeQuotePrices(91342, { [USDC]: { kind: 'fixed', ethPerUnitWei: 7n } }), {
+  assert.deepEqual(q.mergeQuotePrices(84532, {}), { [USDC]: { kind: 'usd' } })
+  assert.deepEqual(q.mergeQuotePrices(84532, { [USDC]: { kind: 'fixed', ethPerUnitWei: 7n } }), {
     [USDC]: { kind: 'fixed', ethPerUnitWei: 7n },
   })
-  assert.deepEqual(q.mergeQuotePrices(91342, { [USDC]: { kind: 'none' }, [NEW]: { kind: 'eth' } }), { [NEW]: { kind: 'eth' } })
+  assert.deepEqual(q.mergeQuotePrices(84532, { [USDC]: { kind: 'none' }, [NEW]: { kind: 'eth' } }), { [NEW]: { kind: 'eth' } })
   // another chain has no defaults
   assert.deepEqual(q.mergeQuotePrices(1, { [NEW]: { kind: 'usd' } }), { [NEW]: { kind: 'usd' } })
 })
@@ -116,17 +116,17 @@ test('at load: QUOTE_PRICES applies (mixed-case key), a bad key is warned about,
   assert.match(warnings[0]!, /0xnot-an-address/)
   const r = reader()
   // the env entry prices NEW at 0.00025 ETH; the testnet USDC default was switched off by "none"
-  assert.equal(await q.ethPerUnit(91342, r, NEW), 25n * 10n ** 13n)
-  assert.equal(await q.toEthWei(91342, r, NEW, 4n * 10n ** 18n), 10n ** 15n)
-  assert.equal(await q.ethPerUnit(91342, r, USDC), 0n)
-  assert.equal(await q.priceKindOf(91342, r, NEW), 'fixed')
-  assert.equal(await q.priceKindOf(91342, r, USDC), 'none')
-  assert.equal(await q.priceKindOf(91342, r, zeroAddress), 'eth')
-  assert.equal(await q.priceKindOf(91342, r, r.weth), 'eth')
+  assert.equal(await q.ethPerUnit(84532, r, NEW), 25n * 10n ** 13n)
+  assert.equal(await q.toEthWei(84532, r, NEW, 4n * 10n ** 18n), 10n ** 15n)
+  assert.equal(await q.ethPerUnit(84532, r, USDC), 0n)
+  assert.equal(await q.priceKindOf(84532, r, NEW), 'fixed')
+  assert.equal(await q.priceKindOf(84532, r, USDC), 'none')
+  assert.equal(await q.priceKindOf(84532, r, zeroAddress), 'eth')
+  assert.equal(await q.priceKindOf(84532, r, r.weth), 'eth')
 })
 
-test('priceKindOf: a Ballast launch without an entry is "launch"', async () => {
+test('priceKindOf: one of our launches without an entry is "launch"', async () => {
   const r = { ...reader(), launch: async (t: Address) => (t === OTHER ? { priceWei: 10n ** 15n, quote: zeroAddress } : null) }
-  assert.equal(await q.priceKindOf(91342, r, OTHER), 'launch')
-  assert.equal(await q.ethPerUnit(91342, r, OTHER), 10n ** 15n)
+  assert.equal(await q.priceKindOf(84532, r, OTHER), 'launch')
+  assert.equal(await q.ethPerUnit(84532, r, OTHER), 10n ** 15n)
 })

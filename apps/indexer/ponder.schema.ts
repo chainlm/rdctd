@@ -1,10 +1,12 @@
 import { index, onchainTable, primaryKey, relations } from 'ponder'
 
 // Amounts called *Wei are in the token's quote asset (raw units) unless the name says Eth (ETH equivalents: ETH and
-// WETH 1:1, BALLAST at its ETH price, anything else 0 until it has a price source). Rates are the contracts' own
+// WETH 1:1, USDC at Chainlink's ETH/USD, a launch used as a quote at its own pool price, anything else 0 until it has
+// a price source). Rates are the contracts' own
 // PERCENTAGE_SCALE (1e8 = 100%).
 
-/** Every Uniswap v4 pool initialized with our hook. Created at PoolManager.Initialize, before the token is known. */
+/** Every Uniswap v4 pool of a launch. Created at the hook's PoolRegistered (from the PoolManager's Initialize in the
+ *  same transaction, src/receipt.ts), before the token is known. */
 export const pool = onchainTable('pool', (t) => ({
   id: t.hex().primaryKey(), // PoolId
   currency0: t.hex().notNull(),
@@ -18,7 +20,7 @@ export const pool = onchainTable('pool', (t) => ({
   originalCreator: t.hex(),
   creatorFeeRecipient: t.hex(),
   seeded: t.bigint().notNull(),
-  /** The trade row of the latest Swap, which the hook's Trade and BurnTaxCredited of the same swap complete. */
+  /** The trade row of the latest swap, which the BurnTaxCredited of the same swap corrects. */
   lastTradeId: t.text(),
 }))
 
@@ -35,13 +37,11 @@ export const token = onchainTable(
     /** The first holder of the creator rights (the factory's `originalCreator`: the launch's `creator`, which is not
      *  the sender when the rights were given away at launch), who holds them now, and a proposed new creator. */
     creatorOriginal: t.hex().notNull(),
-    /** The wallet that sent the launch transaction (the X bot for a launch from a post, the launcher for the rest). */
+    /** The address that sent the launch transaction (a bundler, for a launch from a smart account). */
     launcher: t.hex().notNull(),
     creator: t.hex().notNull(),
     pendingCreator: t.hex(),
     creatorFeeRecipient: t.hex().notNull(),
-    /** Creator held a Dojang verified address at launch. */
-    creatorVerified: t.boolean().notNull(),
     quote: t.hex().notNull(), // 0x0 = ETH
     quoteSymbol: t.text().notNull(),
     quoteDecimals: t.integer().notNull(),
@@ -86,6 +86,10 @@ export const token = onchainTable(
     marketCapWei: t.bigint().notNull(), // price × (supply − burned)
     athMarketCapWei: t.bigint().notNull(),
     marketCapEthWei: t.bigint().notNull(),
+    /** The confidential wrapper of this token (null until someone creates it). */
+    wrapper: t.hex(),
+    /** Tokens held wrapped ("redacted"): the common vault's balance. Public, because wrap and unwrap amounts are. */
+    shieldedSupply: t.bigint().notNull(),
     volumeWei: t.bigint().notNull(),
     volumeEthWei: t.bigint().notNull(),
     tradeCount: t.integer().notNull(),
@@ -123,14 +127,16 @@ export const tokenMetadata = onchainTable(
   (t) => ({ pk: primaryKey({ columns: [t.token, t.key] }) }),
 )
 
-/** One per swap in one of our pools: PoolManager.Swap completed by the hook's Trade and BurnTaxCredited. */
+/** One per swap in one of our pools: the hook's Trade with the amounts of the PoolManager's Swap (src/receipt.ts),
+ *  corrected by BurnTaxCredited. */
 export const trade = onchainTable(
   'trade',
   (t) => ({
     id: t.text().primaryKey(), // tx-logIndex of the Swap
     token: t.hex().notNull(),
     poolId: t.hex().notNull(),
-    trader: t.hex().notNull(), // tx.from
+    /** Who received the tokens (buy; for a buy-and-wrap, whose encrypted balance) or gave them (sell). */
+    trader: t.hex().notNull(),
     executor: t.hex().notNull(), // the contract that called the PoolManager (router / adapter)
     isBuy: t.boolean().notNull(),
     /** Quote the trader paid (buy, tax included) or received (sell, after tax). */
@@ -142,8 +148,6 @@ export const trade = onchainTable(
     burnAmount: t.bigint().notNull(), // token tax (burn allocation)
     comment: t.hex().notNull(), // bytes32
     priceWei: t.bigint().notNull(), // after the swap
-    /** Set once the hook's Trade log was seen (always, for our pools). */
-    settled: t.boolean().notNull(),
     timestamp: t.integer().notNull(),
     block: t.bigint().notNull(),
     tx: t.hex().notNull(),
@@ -198,8 +202,8 @@ export const candle = onchainTable(
   (t) => ({ pk: primaryKey({ columns: [t.token, t.interval, t.bucket] }) }),
 )
 
-/** Balances from Transfer. Protocol accounts (hook, escrow, pool manager, dead, dividend trackers…) are kept with
- *  `excluded` set and never count as holders. */
+/** Public balances from Transfer. Protocol accounts (hook, escrow, pool manager, dead, dividend trackers, the
+ *  confidential layer's common vault…) are kept with `excluded` set and never count as holders. */
 export const holder = onchainTable(
   'holder',
   (t) => ({
@@ -410,41 +414,42 @@ export const trader = onchainTable(
 )
 
 /**
- * Builder attribution (ERC-8021 calldata suffix, @rdctd/sdk builders.ts): one row per protocol fee the hook
- * credited in a transaction whose outer calldata carries builder codes, and one per native launch fee paid in such a
- * transaction. The codes are stored as sent (comma-joined, up to 4); which one counts, whether it was registered and
- * approved, and what is excluded are decided by the builders service (apps/xbot/src/builders), never here.
+ * Tokens moving into and out of the confidential layer. A wrap is a transfer of the token into the common vault, an
+ * unwrap a transfer out of it; both amounts are public. `account` is whose balance it is about: for a wrap through
+ * our shield router the recipient of the encrypted balance (`payer` paid), for a direct wrap the wallet that wrapped,
+ * for an unwrap the wallet the tokens went to. What happens between encrypted balances is not visible and not here.
  */
-export const builderTx = onchainTable(
-  'builder_tx',
+export const shieldEvent = onchainTable(
+  'shield_event',
   (t) => ({
-    id: t.text().primaryKey(), // tx-logIndex of the credit
-    codes: t.text().notNull(),
-    code: t.text().notNull(), // the first code
-    kind: t.text().notNull(), // trade | launch
-    token: t.hex(), // null for a launch fee paid before the token row exists
-    sender: t.hex().notNull(), // tx.from
-    currency: t.hex().notNull(), // 0x0 = ETH
-    /** The protocol fee of the trade (anti-snipe surcharge not included), or the native launch fee. */
-    feeWei: t.bigint().notNull(),
-    feeEthWei: t.bigint().notNull(),
-    /** The trade's volume in its quote asset / ETH equivalents (0 for a launch fee). */
-    volumeWei: t.bigint().notNull(),
-    volumeEthWei: t.bigint().notNull(),
-    tradeId: t.text(),
+    id: t.text().primaryKey(), // tx-logIndex of the token transfer
+    token: t.hex().notNull(),
+    kind: t.text().notNull(), // wrap | unwrap
+    account: t.hex().notNull(),
+    payer: t.hex(), // wraps through the shield router only
+    amount: t.bigint().notNull(),
+    /** True for a wrap that was a buy in the same transaction (buyAndShield). */
+    bought: t.boolean().notNull(),
     timestamp: t.integer().notNull(),
     block: t.bigint().notNull(),
     tx: t.hex().notNull(),
   }),
-  (t) => ({ codeTimeIdx: index().on(t.code, t.timestamp), timeIdx: index().on(t.timestamp) }),
+  (t) => ({ tokenTimeIdx: index().on(t.token, t.timestamp), accountIdx: index().on(t.account), timeIdx: index().on(t.timestamp) }),
 )
 
-/** Addresses that hold launch tokens but are not holders: dividend trackers (static protocol contracts are known
+/** A wrap through the shield router between its token transfer and the router's Shielded log (same transaction):
+ *  which shield_event the log completes. Empty between transactions. */
+export const pendingShield = onchainTable('pending_shield', (t) => ({
+  id: t.text().primaryKey(), // tx-token
+  shieldEventId: t.text().notNull(),
+}))
+
+/** Addresses that hold launch tokens but are not holders: dividend trackers and confidential wrappers (static protocol contracts are known
  *  from the deployment and checked in code). */
 export const protocolAccount = onchainTable('protocol_account', (t) => ({
   id: t.hex().primaryKey(),
   token: t.hex(),
-  kind: t.text().notNull(), // dividend
+  kind: t.text().notNull(), // dividend | wrapper
 }))
 
 export const tokenRelations = relations(token, ({ many }) => ({ trades: many(trade), holders: many(holder) }))

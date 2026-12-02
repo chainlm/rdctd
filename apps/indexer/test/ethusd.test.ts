@@ -40,7 +40,7 @@ test('the search reads a handful of rounds, not all of them', async () => {
   assert.equal(reads, 1)
 })
 
-const USDC = '0x0491d01b7baa35acfd321ba73a2d4c713fae3865' as Address
+const USDC = '0x036cbd53842c5426634e7929541ec2318f3dcf7e' as Address
 const price = (ethUsd: bigint): PriceReader => ({
   weth: zeroAddress,
   stateView: zeroAddress,
@@ -52,10 +52,10 @@ const price = (ethUsd: bigint): PriceReader => ({
 
 test('a dollar stablecoin is priced at ETH/USD: 4,000 USDC at $2,000 is 2 ETH', async () => {
   const r = price(2000n * 10n ** 8n)
-  assert.equal(await ethPerUnit(91342, r, USDC), 5n * 10n ** 14n)
-  assert.equal(await toEthWei(91342, r, USDC, 4000n * 10n ** 6n), 2n * 10n ** 18n)
+  assert.equal(await ethPerUnit(84532, r, USDC), 5n * 10n ** 14n)
+  assert.equal(await toEthWei(84532, r, USDC, 4000n * 10n ** 6n), 2n * 10n ** 18n)
 })
 
 test('without an ETH/USD answer a dollar stablecoin reads 0', async () => {
-  assert.equal(await ethPerUnit(91342, price(0n), USDC), 0n)
+  assert.equal(await ethPerUnit(84532, price(0n), USDC), 0n)
 })

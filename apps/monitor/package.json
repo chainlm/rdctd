@@ -5,16 +5,10 @@
   "scripts": {
     "start": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/main.ts",
     "dev": "node --experimental-strip-types --disable-warning=ExperimentalWarning --watch src/main.ts",
-    "auth": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/auth-check.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --experimental-strip-types --disable-warning=ExperimentalWarning test/*.test.ts",
-    "monitor": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/monitor-cli.ts",
-    "resolve": "node --experimental-strip-types --disable-warning=ExperimentalWarning --env-file-if-exists=../../.env src/resolve-server.ts",
-    "points:board": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/points/cli.ts",
-    "builders:dev": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/builders/dev-server.ts"
+    "test": "node --test --experimental-strip-types --disable-warning=ExperimentalWarning test/*.test.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "1.12.0",
     "@rdctd/sdk": "workspace:*",
     "pg": "8.23.0",
     "viem": "2.56.9"

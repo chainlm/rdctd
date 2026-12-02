@@ -1,292 +1,247 @@
-// Environment -> typed config. Secrets are read here and never logged: `describeConfig` prints only whether each
-// one is set.
-import { resolveLaunchpadNetwork, type ResolvedLaunchpadNetwork } from '@rdctd/sdk'
-import { DEFAULT_RPC_URL, parseRpcUrls } from './rpc.ts'
+// Monitor settings from the environment. Read-only by construction: no key is read here, only addresses, URLs and
+// thresholds. The network comes from LAUNCHPAD_NETWORK and RPC_URL, the contract addresses from the deployment JSON (contracts/deployments/launchpad/<chainId>.json).
+import {
+  getLaunchpadDeployment,
+  resolveLaunchpadNetwork,
+  type LaunchpadDeployment,
+  type ResolvedLaunchpadNetwork,
+} from '@rdctd/sdk'
+import { getAddress, isAddress, zeroAddress, type Address } from 'viem'
+import { parseRpcUrls } from './rpc.ts'
 
-export { DEFAULT_RPC_URL, parseRpcUrls }
+export const DEFAULT_SITE_URL = 'https://rdctd.fun'
 
-/** The cheapest current Haiku (claude-api skill, 2026-11): used only to turn a post into a launch spec. */
-export const DEFAULT_MODEL = 'claude-haiku-5-5'
-export const DEFAULT_SITE_URL = 'https://ballast.exchange'
-/** Daily spend cap default: 100 launches that each pay today's launch fee (0.0005 ETH) and a default gas gift (0.0005
- *  ETH) = 0.1 ETH. The hourly cap alone (20 an hour) would allow 480 such launches a day. */
-export const DEFAULT_DAILY_BUDGET_WEI = 10n ** 17n
-/** Below this balance the bot stops launching: one launch with a gift (0.001 ETH) plus room for gas and fee pushes. */
-export const DEFAULT_MIN_BALANCE_WEI = 15n * 10n ** 14n
-
-export interface Limits {
-  /** Launches per X author in a rolling 24 h window. */
-  perAuthorDaily: number
-  /** Launches by the whole bot in a rolling hour; beyond it posts wait (status stays pending). */
-  maxPerHour: number
-  minAccountAgeDays: number
-  minFollowers: number
-  /** The same author asking for the same symbol again within this many hours gets the existing token. */
-  dedupeHours: number
-  maxImageBytes: number
-  /** Posts older than this when first seen are ignored (no reply): no launches hours after a pause. */
-  maxPostAgeMinutes: number
-  /** A post that has waited this long for the hourly cap is rejected (one reply). */
-  maxQueueMinutes: number
-  /** Below this parser confidence a launch request is treated as unparsable. */
-  minConfidence: number
+export interface HttpCheck {
+  name: string
+  url: string
 }
 
-/** The airdrop points program (src/points/). */
-export interface PointsConfig {
-  /** POINTS_ENABLED (default on): the job and the API. Nothing is computed before a season has started. */
+export interface MonitorConfig {
   enabled: boolean
-  /** POINTS_INTERVAL_MS: time between two recomputes (default 60 s). */
-  intervalMs: number
-  /** POINTS_ADMIN_TOKEN: bearer token of /points/admin/* (falls back to XBOT_INTERNAL_TOKEN). */
-  adminToken?: string
-  /** POINTS_SEASON<id>_START / POINTS_SEASON<id>_END (ISO time or unix seconds); a row in
-   *  ballast_app.points_seasons (POST /points/admin/season) wins over them. */
-  seasons: Map<number, { start: number | null; end: number | null }>
-  /** POINTS_EXCLUDED: comma-separated wallets that never earn (keeper, team, ...), besides the deployment's own
-   *  addresses and the bot wallet. */
-  excluded: string[]
-  /** POINTS_VIEWS_SCHEMA: the indexer's views schema (default ballast_live). */
-  viewsSchema: string
-  /** L1_RPC_URL: Ethereum RPC for the Chainlink ETH/USD fallback (the SDK's public default otherwise). */
-  l1RpcUrl?: string
-  /** ALERT_WEBHOOK_URL: Slack/Discord webhook for the points alerts. */
-  alertWebhookUrl?: string
-}
-
-export interface Config {
-  enabled: boolean
+  /** Alerts are printed (log line `monitor.alert` plus the text) instead of posted. */
   dryRun: boolean
-  /** OAuth 1.0a user context of the bot account (reads mentions and posts replies); the bearer token is optional
-   *  app-only auth for reads. The bot's id and handle are resolved with GET /2/users/me when not set. */
-  x: {
-    consumerKey: string
-    consumerSecret: string
-    accessToken: string
-    accessTokenSecret: string
-    bearerToken?: string
-    botUserId?: string
-    botHandle?: string
-  }
-  anthropicApiKey: string
-  model: string
-  privy: { appId: string; appSecret: string; /** PEM of the access-token key (Privy dashboard); unset = the app's JWKS. */ verificationKey?: string }
-  pinataJwt: string
-  privateKey: `0x${string}`
-  databaseUrl: string
-  /** The first of `rpcUrls` (the chain definition's RPC). */
-  rpcUrl: string
-  /** RPC_URL as an ordered list: the next URL is used only while the previous one fails (src/launcher.ts). */
-  rpcUrls: string[]
+  /** Generic JSON POST `{text, content}` (the keeper's format). Unset: alerts are only logged. */
+  webhookUrl?: string
   network: ResolvedLaunchpadNetwork
-  indexerUrl?: string
-  siteUrl: string
+  deployment: LaunchpadDeployment
+  /** Ordered list: the next URL is used only while the previous one fails. */
+  rpcUrls: string[]
+  explorerUrl?: string
+  /** The cursor lives in rdctd_app.monitor_state; unset (local runs) = in memory. */
+  databaseUrl?: string
   pollMs: number
-  pushIntervalMs: number
-  pushMinWei: bigint
-  /** Sent once from the bot to every NEW Privy wallet, so the user can claim fees without sourcing ETH (0 = off). */
-  gasGiftWei: bigint
-  /** Wei the bot may pay in launch fees and gas gifts in a rolling 24 h (0 = no cap). */
-  dailyBudgetWei: bigint
-  /** Below this wallet balance the bot stops launching until it is topped up (0 = off). */
-  minBalanceWei: bigint
-  /** ipfs:// image for posts without one (optional). */
-  defaultImage?: string
-  /** Handle lookups (POST /x/resolve) that reach X, per hour: all callers, and one caller (X-Client). */
-  resolvePerHour: number
-  resolvePerCallerHour: number
-  /** Sign-ins (POST /x/signin) that reach Privy, per hour: all callers, and one caller (X-Client). */
-  signinPerHour: number
-  signinPerCallerHour: number
-  /** When set, POST /x/resolve and /x/accounts require `Authorization: Bearer <token>` (the site sends it). */
-  internalToken?: string
-  port: number
-  limits: Limits
-  points: PointsConfig
-  /** BUILDERS_ENABLED (default on): the builder program's API (src/builders/). Uses POINTS_VIEWS_SCHEMA and
-   *  POINTS_ADMIN_TOKEN. */
-  buildersEnabled: boolean
+  confirmations: number
+  /** Blocks per eth_getLogs. Small by default: some RPC plans refuse more than ~10 (a refusal halves it anyway). */
+  maxBlockRange: number
+  /** Ranges scanned per poll while catching up after downtime. */
+  maxRangesPerPoll: number
+  /** Where a first start (no cursor yet) begins: a block, or `deploy` (the deployment's startBlock); unset = the
+   *  current safe head (nothing old is replayed). Ignored once a cursor exists. */
+  fromBlock?: bigint
+  expected: {
+    owner: Address
+    /** Unset: whatever the factory's priceUpdater is at the moment. */
+    updater?: Address
+    /** The protocol fee recipient the tax policy should name. */
+    treasury?: Address
+    /** Other senders that count as expected (a second owner wallet, the keeper's wallet, ...). */
+    trusted: Address[]
+  }
+  watchDividends: boolean
+  maxAlertsPerHour: number
+  healthMs: number
+  stateMs: number
+  /** A check has to fail this long before its alert. */
+  downForMs: number
+  maxLagS: number
+  lagForMs: number
+  /** While a problem lasts, one reminder per this long. */
+  remindMs: number
+  checks: HttpCheck[]
+  /** `/lag` of the indexer API; unset = no lag check. */
+  lagUrl?: string
+  /** Pinged (GET) every heartbeatMs while the monitor runs: a dead-man switch outside the server. */
+  heartbeatUrl?: string
+  heartbeatMs: number
+  /** Scan up to the head once and exit (the CLI). */
+  once: boolean
 }
 
 type Env = Record<string, string | undefined>
 
-
-const num = (env: Env, key: string, fallback: number): number => {
-  const v = env[key]
+const num = (env: Env, key: string, fallback: number, min = 0): number => {
+  const v = env[key]?.trim()
   if (v === undefined || v === '') return fallback
   const n = Number(v)
-  if (!Number.isFinite(n) || n < 0) throw new Error(`${key} must be a non-negative number`)
+  if (!Number.isFinite(n) || n < min) throw new Error(`${key} must be a number >= ${min}`)
   return n
 }
 
+/** Unset or empty = the fallback; anything but 0/false/no/off is on. */
 const flag = (env: Env, key: string, fallback: boolean): boolean => {
   const v = env[key]?.trim().toLowerCase()
   if (!v) return fallback
-  return v === '1' || v === 'true' || v === 'yes' || v === 'on'
+  return !(v === '0' || v === 'false' || v === 'no' || v === 'off')
 }
 
-export function loadLimits(env: Env = process.env): Limits {
-  return {
-    perAuthorDaily: num(env, 'XBOT_MAX_PER_AUTHOR_DAILY', 3),
-    maxPerHour: num(env, 'XBOT_MAX_PER_HOUR', 20),
-    minAccountAgeDays: num(env, 'XBOT_MIN_ACCOUNT_AGE_DAYS', 30),
-    minFollowers: num(env, 'XBOT_MIN_FOLLOWERS', 20),
-    dedupeHours: num(env, 'XBOT_DEDUPE_HOURS', 24),
-    maxImageBytes: num(env, 'XBOT_MAX_IMAGE_BYTES', 4 * 1024 * 1024),
-    maxPostAgeMinutes: num(env, 'XBOT_MAX_POST_AGE_MINUTES', 60),
-    maxQueueMinutes: num(env, 'XBOT_MAX_QUEUE_MINUTES', 180),
-    minConfidence: num(env, 'XBOT_MIN_CONFIDENCE', 0.6),
-  }
-}
+const isHttp = (u: string) => /^https?:\/\/\S+$/.test(u)
 
-/** A time from the environment: ISO 8601 or unix seconds; empty = not set. */
-export function envTime(env: Env, key: string): number | null {
+function address(env: Env, key: string): Address | undefined {
   const v = env[key]?.trim()
-  if (!v) return null
-  const t = /^\d+$/.test(v) ? Number(v) : Math.floor(Date.parse(v) / 1000)
-  if (!Number.isSafeInteger(t) || t <= 0) throw new Error(`${key} must be an ISO time or unix seconds`)
-  return t
+  if (!v) return undefined
+  if (!isAddress(v, { strict: false })) throw new Error(`${key} must be an address`)
+  return getAddress(v)
 }
 
-export function loadPointsConfig(env: Env = process.env): PointsConfig {
-  const seasons = new Map<number, { start: number | null; end: number | null }>()
-  for (const key of Object.keys(env)) {
-    const m = /^POINTS_SEASON(\d{1,2})_(START|END)$/.exec(key)
-    if (!m) continue
-    const id = Number(m[1])
-    const cur = seasons.get(id) ?? { start: null, end: null }
-    if (m[2] === 'START') cur.start = envTime(env, key)
-    else cur.end = envTime(env, key)
-    seasons.set(id, cur)
-  }
-  const excluded = (env.POINTS_EXCLUDED ?? '')
+function addressList(env: Env, key: string): Address[] {
+  return (env[key] ?? '')
     .split(',')
-    .map((a) => a.trim().toLowerCase())
+    .map((s) => s.trim())
     .filter(Boolean)
-  for (const a of excluded) if (!/^0x[0-9a-f]{40}$/.test(a)) throw new Error('POINTS_EXCLUDED must be comma-separated 0x addresses')
-  const views = env.POINTS_VIEWS_SCHEMA?.trim() || 'ballast_live'
-  if (!/^[a-z_][a-z0-9_]*$/.test(views)) throw new Error('POINTS_VIEWS_SCHEMA must be a schema name')
-  return {
-    enabled: flag(env, 'POINTS_ENABLED', true),
-    intervalMs: Math.max(num(env, 'POINTS_INTERVAL_MS', 60_000), 10_000),
-    adminToken: env.POINTS_ADMIN_TOKEN?.trim() || undefined,
-    seasons,
-    excluded,
-    viewsSchema: views,
-    l1RpcUrl: env.L1_RPC_URL?.trim() || undefined,
-    alertWebhookUrl: env.ALERT_WEBHOOK_URL?.trim() || undefined,
-  }
+    .map((s) => {
+      if (!isAddress(s, { strict: false })) throw new Error(`${key}: ${s} is not an address`)
+      return getAddress(s)
+    })
 }
 
-/** `required` lists what the caller needs: the bot needs everything, the credential check (`pnpm auth`) only X, the
- *  local handle lookup (`pnpm resolve`) X and Privy. */
-export function loadConfig(env: Env = process.env, required: 'bot' | 'auth' | 'resolve' = 'bot'): Config {
-  const need = (key: string): string => {
-    const v = env[key]?.trim()
-    if (!v) throw new Error(`${key} is required`)
-    return v
-  }
-  const botOnly = (key: string): string => (required === 'bot' ? need(key) : (env[key]?.trim() ?? ''))
-  const key = botOnly('XBOT_PRIVATE_KEY')
-  if (key && !/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error('XBOT_PRIVATE_KEY must be a 32-byte hex key')
-  const rpcUrls = parseRpcUrls(env.RPC_URL)
-  const rpcUrl = rpcUrls[0]!
+/** `name=url,name=url`. */
+export function parseChecks(raw: string, key = 'MONITOR_CHECKS'): HttpCheck[] {
+  return raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const i = part.indexOf('=')
+      const name = i > 0 ? part.slice(0, i).trim() : ''
+      const url = i > 0 ? part.slice(i + 1).trim() : ''
+      if (!/^[a-z0-9_-]{1,32}$/i.test(name) || !isHttp(url))
+        throw new Error(`${key}: "${part}" is not name=http(s)://url`)
+      return { name, url }
+    })
+}
+
+/** `deploymentOf` is the SDK's lookup; tests pass their own. */
+export function loadMonitorConfig(
+  env: Env = process.env,
+  deploymentOf: (chainId: number) => LaunchpadDeployment | undefined = getLaunchpadDeployment,
+): MonitorConfig {
+  const rpcUrls = parseRpcUrls(env.MONITOR_RPC_URL?.trim() || env.RPC_URL, 'MONITOR_RPC_URL / RPC_URL')
   const network = resolveLaunchpadNetwork({
-    network: env.LAUNCHPAD_NETWORK,
-    rpcUrl,
+    network: env.LAUNCHPAD_NETWORK?.trim() || undefined,
+    rpcUrl: rpcUrls[0],
   })
-  const wei = (k: string, fallback: bigint): bigint => {
-    const v = env[k]?.trim()
-    if (!v) return fallback
-    if (!/^\d+$/.test(v)) throw new Error(`${k} must be an integer (wei)`)
-    return BigInt(v)
-  }
-  const defaultImage = env.XBOT_DEFAULT_IMAGE?.trim() || undefined
-  if (defaultImage && !/^ipfs:\/\/\S+$/.test(defaultImage))
-    throw new Error('XBOT_DEFAULT_IMAGE must be an ipfs:// URI')
+  const deployment = deploymentOf(network.chain.id)
+  if (!deployment) throw new Error(`no launchpad deployment for chain ${network.chain.id}`)
+
+  const webhookUrl = env.ALERT_WEBHOOK_URL?.trim() || undefined
+  if (webhookUrl && !/^https:\/\/\S+$/.test(webhookUrl))
+    throw new Error('ALERT_WEBHOOK_URL must be an https URL')
+  const heartbeatUrl = env.MONITOR_HEARTBEAT_URL?.trim() || undefined
+  if (heartbeatUrl && !/^https:\/\/\S+$/.test(heartbeatUrl))
+    throw new Error('MONITOR_HEARTBEAT_URL must be an https URL')
+
+  const fromRaw = env.MONITOR_FROM_BLOCK?.trim().toLowerCase()
+  if (fromRaw && fromRaw !== 'deploy' && !/^\d+$/.test(fromRaw))
+    throw new Error('MONITOR_FROM_BLOCK must be a block number or "deploy"')
+
+  const indexerUrl = env.INDEXER_URL?.trim().replace(/\/$/, '') || undefined
+  const siteUrl = (env.SITE_URL?.trim() || DEFAULT_SITE_URL).replace(/\/$/, '')
+  if (indexerUrl && !isHttp(indexerUrl)) throw new Error('INDEXER_URL must be an http(s) URL')
+  const checksRaw = env.MONITOR_CHECKS?.trim()
+  const checks: HttpCheck[] = checksRaw
+    ? checksRaw.toLowerCase() === 'none'
+      ? []
+      : parseChecks(checksRaw)
+    : [
+        ...(indexerUrl ? [{ name: 'api', url: `${indexerUrl}/health` }] : []),
+        // public, through Cloudflare and the proxy: a 502/504 there is what users see
+        { name: 'site', url: `${siteUrl}/robots.txt` },
+      ]
+  const lagRaw = env.MONITOR_LAG_URL?.trim()
+  const lagUrl =
+    lagRaw?.toLowerCase() === 'none' ? undefined : lagRaw || (indexerUrl ? `${indexerUrl}/lag` : undefined)
+  if (lagUrl && !isHttp(lagUrl)) throw new Error('MONITOR_LAG_URL must be an http(s) URL')
+
+  const priceUpdater = deployment.priceUpdater
+  const deployedUpdater =
+    priceUpdater && isAddress(priceUpdater, { strict: false }) && priceUpdater.toLowerCase() !== zeroAddress
+      ? getAddress(priceUpdater)
+      : undefined
+
   return {
-    enabled: flag(env, 'XBOT_ENABLED', false),
-    dryRun: flag(env, 'XBOT_DRY_RUN', false),
-    x: {
-      consumerKey: need('X_CONSUMER_KEY'),
-      consumerSecret: need('X_CONSUMER_SECRET'),
-      accessToken: need('X_ACCESS_TOKEN'),
-      accessTokenSecret: need('X_ACCESS_TOKEN_SECRET'),
-      bearerToken: env.X_BEARER_TOKEN?.trim() || undefined,
-      botUserId: env.X_BOT_USER_ID?.trim() || undefined,
-      botHandle: env.X_BOT_HANDLE?.trim().replace(/^@/, '') || undefined,
-    },
-    anthropicApiKey: botOnly('ANTHROPIC_API_KEY'),
-    model: env.XBOT_MODEL?.trim() || DEFAULT_MODEL,
-    privy: {
-      ...(required === 'resolve' ? { appId: need('PRIVY_APP_ID'), appSecret: need('PRIVY_APP_SECRET') } : { appId: botOnly('PRIVY_APP_ID'), appSecret: botOnly('PRIVY_APP_SECRET') }),
-      verificationKey: env.PRIVY_VERIFICATION_KEY?.trim() || undefined,
-    },
-    pinataJwt: botOnly('PINATA_JWT'),
-    privateKey: key as `0x${string}`,
-    databaseUrl: botOnly('DATABASE_URL'),
-    rpcUrl,
-    rpcUrls,
+    enabled: flag(env, 'MONITOR_ENABLED', true),
+    dryRun: flag(env, 'MONITOR_DRY_RUN', false),
+    webhookUrl,
     network,
-    indexerUrl: env.INDEXER_URL?.trim().replace(/\/$/, '') || undefined,
-    siteUrl: (env.SITE_URL?.trim() || DEFAULT_SITE_URL).replace(/\/$/, ''),
-    pollMs: num(env, 'XBOT_POLL_MS', 15_000),
-    pushIntervalMs: num(env, 'XBOT_PUSH_INTERVAL_HOURS', 6) * 3_600_000,
-    pushMinWei: wei('XBOT_PUSH_MIN_WEI', 10n ** 15n),
-    gasGiftWei: wei('XBOT_GAS_GIFT_WEI', 5n * 10n ** 14n),
-    dailyBudgetWei: wei('XBOT_DAILY_BUDGET_WEI', DEFAULT_DAILY_BUDGET_WEI),
-    minBalanceWei: wei('XBOT_MIN_BALANCE_WEI', DEFAULT_MIN_BALANCE_WEI),
-    defaultImage,
-    internalToken: env.XBOT_INTERNAL_TOKEN?.trim() || undefined,
-    resolvePerHour: num(env, 'XRESOLVE_MAX_PER_HOUR', 600),
-    resolvePerCallerHour: num(env, 'XRESOLVE_MAX_PER_CALLER_HOUR', 20),
-    signinPerHour: num(env, 'XSIGNIN_MAX_PER_HOUR', 3_000),
-    signinPerCallerHour: num(env, 'XSIGNIN_MAX_PER_CALLER_HOUR', 30),
-    port: num(env, 'PORT', 8080),
-    limits: loadLimits(env),
-    points: loadPointsConfig(env),
-    buildersEnabled: flag(env, 'BUILDERS_ENABLED', true),
+    deployment,
+    rpcUrls,
+    explorerUrl: network.chain.blockExplorers?.default.url.replace(/\/$/, ''),
+    databaseUrl: env.DATABASE_URL?.trim() || undefined,
+    pollMs: num(env, 'MONITOR_POLL_S', 60, 5) * 1000,
+    confirmations: num(env, 'MONITOR_CONFIRMATIONS', 2),
+    maxBlockRange: Math.floor(num(env, 'MONITOR_MAX_BLOCK_RANGE', 10, 1)),
+    maxRangesPerPoll: num(env, 'MONITOR_MAX_RANGES_PER_POLL', 100, 1),
+    fromBlock: fromRaw === 'deploy' ? BigInt(deployment.startBlock) : fromRaw ? BigInt(fromRaw) : undefined,
+    expected: {
+      owner: address(env, 'MONITOR_EXPECTED_OWNER') ?? getAddress(deployment.admin),
+      updater: address(env, 'MONITOR_EXPECTED_UPDATER') ?? deployedUpdater,
+      treasury: address(env, 'MONITOR_EXPECTED_TREASURY') ?? getAddress(deployment.treasury),
+      trusted: addressList(env, 'MONITOR_TRUSTED_SENDERS'),
+    },
+    watchDividends: flag(env, 'MONITOR_WATCH_DIVIDENDS', true),
+    maxAlertsPerHour: num(env, 'MONITOR_MAX_ALERTS_PER_HOUR', 30, 1),
+    healthMs: num(env, 'MONITOR_HEALTH_S', 60, 5) * 1000,
+    stateMs: num(env, 'MONITOR_STATE_S', 600, 30) * 1000,
+    downForMs: num(env, 'MONITOR_DOWN_FOR_S', 180) * 1000,
+    maxLagS: num(env, 'MONITOR_MAX_LAG_S', 120, 1),
+    lagForMs: num(env, 'MONITOR_LAG_FOR_S', 300) * 1000,
+    remindMs: num(env, 'MONITOR_REMIND_S', 21_600, 60) * 1000,
+    checks,
+    lagUrl,
+    heartbeatUrl,
+    heartbeatMs: num(env, 'MONITOR_HEARTBEAT_S', 300, 30) * 1000,
+    once: flag(env, 'MONITOR_ONCE', false),
   }
 }
 
-/** Safe to log: no secret values, only whether they are set. */
-export function describeConfig(c: Config): Record<string, unknown> {
+/** The host of a URL (no path, query or credentials), or '?' when it does not parse. */
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).host
+  } catch {
+    return '?'
+  }
+}
+
+/** An error's first line with every URL replaced by its host (RPC and webhook URLs carry keys). */
+export function errText(e: unknown): string {
+  const x = e as { shortMessage?: string; message?: string }
+  const msg = x?.shortMessage || x?.message || String(e)
+  return msg
+    .split('\n')[0]!
+    .replace(/https?:\/\/[^\s"')]+/g, (u) => `<${hostOf(u)}>`)
+    .slice(0, 300)
+}
+
+/** Safe to log: URLs as their host only (RPC and webhook URLs carry keys). */
+export function describeMonitorConfig(c: MonitorConfig): Record<string, unknown> {
   return {
     enabled: c.enabled,
     dryRun: c.dryRun,
     network: c.network.network,
     chainId: c.network.chain.id,
-    botHandle: c.x.botHandle,
-    botUserId: c.x.botUserId,
-    model: c.model,
-    indexer: !!c.indexerUrl,
-    siteUrl: c.siteUrl,
-    pollMs: c.pollMs,
-    gasGiftWei: c.gasGiftWei,
-    dailyBudgetWei: c.dailyBudgetWei,
-    minBalanceWei: c.minBalanceWei,
-    defaultImage: c.defaultImage,
-    limits: c.limits,
-    buildersEnabled: c.buildersEnabled,
-    points: {
-      enabled: c.points.enabled,
-      intervalMs: c.points.intervalMs,
-      seasons: Object.fromEntries(c.points.seasons),
-      excluded: c.points.excluded.length,
-      viewsSchema: c.points.viewsSchema,
-      alerts: !!c.points.alertWebhookUrl,
-    },
-    configured: {
-      X_CONSUMER_SECRET: !!c.x.consumerSecret,
-      X_ACCESS_TOKEN_SECRET: !!c.x.accessTokenSecret,
-      X_BEARER_TOKEN: !!c.x.bearerToken,
-      ANTHROPIC_API_KEY: !!c.anthropicApiKey,
-      PRIVY_APP_SECRET: !!c.privy.appSecret,
-      PRIVY_VERIFICATION_KEY: !!c.privy.verificationKey,
-      PINATA_JWT: !!c.pinataJwt,
-      XBOT_PRIVATE_KEY: !!c.privateKey,
-      XBOT_INTERNAL_TOKEN: !!c.internalToken,
-      POINTS_ADMIN_TOKEN: !!c.points.adminToken,
-    },
+    factory: c.deployment.factory,
+    rpcHosts: c.rpcUrls.map(hostOf),
+    alertHost: c.webhookUrl ? hostOf(c.webhookUrl) : undefined,
+    cursor: c.databaseUrl ? 'postgres' : 'memory',
+    pollS: c.pollMs / 1000,
+    confirmations: c.confirmations,
+    maxBlockRange: c.maxBlockRange,
+    expected: c.expected,
+    watchDividends: c.watchDividends,
+    checks: c.checks.map((k) => `${k.name}=${hostOf(k.url)}`),
+    lag: c.lagUrl ? hostOf(c.lagUrl) : undefined,
+    maxLagS: c.maxLagS,
+    heartbeat: c.heartbeatUrl ? hostOf(c.heartbeatUrl) : undefined,
   }
 }

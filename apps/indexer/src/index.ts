@@ -2,18 +2,22 @@ import { ponder, type Context } from 'ponder:registry'
 import { and, asc, eq, gt, inArray, notInArray } from 'ponder'
 import schema from 'ponder:schema'
 import { erc20Abi, zeroAddress, type Address, type Hex } from 'viem'
-import { dojangGateAbi, launchFactoryAbi, launchPoolPrice, launchTokenAbi, readBuilderCodes, stateViewAbi } from '@rdctd/sdk'
+import { launchFactoryAbi, launchPoolPrice, launchTokenAbi, stateViewAbi } from '@rdctd/sdk'
 import { deployment } from './deployment'
-import { ethUsdAt, L1_BLOCK, l1BlockAbi } from './ethusd'
+import { ethUsdAt } from './ethusd'
 import { toEthWei, type PriceReader } from './quotes'
+import { findInitialize, findSwap, traderOf, type ReceiptLog } from './receipt'
 import { clean, META_KEYS, METADATA_JSON_CAPS, tokenMetadataJson } from './text'
 
 // Event order inside one launch transaction (all same block): token genesis (Transfer to the hook,
 // ExtraMetadataUpdated), dividend clone + token DividendInitialized, PoolManager Initialize, hook FeeSlotCreated /
 // IntegratorAttributed / PoolRegistered / Seeded, factory LaunchTaxConfigured, Launched, then the optional launch buy.
 // Inside one swap: PoolManager Swap, hook Trade, then per bucket FeeEscrow Credited + *TaxCredited, and last the burn
-// allocation (Credited to 0x…dEaD + BurnTaxCredited). The Swap inserts the trade row, Trade completes it with the
-// quote tax and books every statistic, BurnTaxCredited corrects its token amount.
+// allocation (Credited to 0x…dEaD + BurnTaxCredited).
+//
+// The PoolManager is the chain's shared one and is not subscribed to (src/receipt.ts): PoolRegistered creates the pool
+// row from the Initialize log in its receipt, Trade writes the trade row from the Swap log in its receipt and books
+// every statistic, BurnTaxCredited corrects the trade's token amount.
 
 const DEAD = '0x000000000000000000000000000000000000dead'
 const WAD = 10n ** 18n
@@ -30,7 +34,7 @@ const jsonOf = (v: unknown) => JSON.stringify(v, (_, x) => (typeof x === 'bigint
 
 /** The pricing reader for handlers: launches from the index, decimals from the quote table (or the chain), pool
  *  prices read at the block being indexed. */
-function priceReader(context: Context): PriceReader {
+function priceReader(context: Context, at: bigint): PriceReader {
   const d = dep(context)
   return {
     weth: d.weth,
@@ -52,17 +56,22 @@ function priceReader(context: Context): PriceReader {
       const r = await context.client.readContract({ abi: stateViewAbi, address: stateView, functionName: 'getSlot0', args: [poolId] }).catch(() => null)
       return r ? r[0] : 0n
     },
-    // the moment of this block is the Ethereum block it builds on (src/ethusd.ts)
+    // the feed is on Base itself: the moment is the block's own (src/ethusd.ts)
     async ethUsd() {
-      const l1Time = await context.client.readContract({ abi: l1BlockAbi, address: L1_BLOCK, functionName: 'timestamp' }).catch(() => null)
-      return l1Time ? ethUsdAt(l1Time) : 0n
+      return ethUsdAt(at)
     },
   }
 }
 
+/** The logs of a transaction, in order (cached by Ponder: one RPC request per transaction, ever). */
+async function receiptLogs(context: Context, hash: Hex): Promise<ReceiptLog[]> {
+  const receipt = await context.client.getTransactionReceipt({ hash })
+  return receipt.logs.map((l) => ({ address: l.address, topics: l.topics, data: l.data, logIndex: Number(l.logIndex) }))
+}
+
 /** `amount` of `quote` in ETH wei, by the quote's price source (src/quotes.ts); 0 for an asset with none. */
-async function toEth(context: Context, quote: Address, amount: bigint) {
-  return toEthWei(context.chain.id, priceReader(context), quote, amount)
+async function toEth(context: Context, at: bigint | number, quote: Address, amount: bigint) {
+  return toEthWei(context.chain.id, priceReader(context, BigInt(at)), quote, amount)
 }
 
 async function quoteMeta(context: Context, quote: Address) {
@@ -234,7 +243,7 @@ async function isExcluded(context: Context, account: Address) {
   const a = lc(account)
   if (a === zeroAddress || a === DEAD) return true
   const d = dep(context)
-  for (const m of [d.hook, d.escrow, d.poolManager, d.factory, d.swapRouter, d.launchBuyAdapter, d.claimHelper, d.announcements]) {
+  for (const m of [d.hook, d.escrow, d.poolManager, d.factory, d.swapRouter, d.launchBuyAdapter, d.claimHelper, d.announcements, d.shieldRouter, d.incoCommonVault]) {
     if (m !== zeroAddress && a === m) return true
   }
   return !!(await context.db.find(schema.protocolAccount, { id: account }))
@@ -318,58 +327,37 @@ ponder.on('LaunchFactory:QuoteUnregistered', async ({ event, context }) => {
 
 ponder.on('LaunchFactory:NativeLaunchFeePaid', async ({ event, context }) => {
   await addProtocol(context, { launchFeesWei: event.args.amount })
-  const codes = readBuilderCodes(event.transaction.input)
-  if (codes.length) {
-    await context.db
-      .insert(schema.builderTx)
-      .values({
-        id: `${event.transaction.hash}-${event.log.logIndex}`,
-        codes: codes.slice(0, 4).join(','),
-        code: codes[0]!,
-        kind: 'launch',
-        token: null,
-        sender: event.transaction.from,
-        currency: zeroAddress,
-        feeWei: event.args.amount,
-        feeEthWei: event.args.amount,
-        volumeWei: 0n,
-        volumeEthWei: 0n,
-        tradeId: null,
-        timestamp: Number(event.block.timestamp),
-        block: event.block.number,
-        tx: event.transaction.hash,
-      })
-      .onConflictDoNothing()
-  }
 })
 
 // ---------------------------------------------------------------------------
 // Pools and launches
 // ---------------------------------------------------------------------------
 
-ponder.on('PoolManager:Initialize', async ({ event, context }) => {
-  const a = event.args
-  const hook = dep(context).hook
-  if (hook === zeroAddress || lc(a.hooks) !== hook) return
+/** The first log of a launch that only our hook emits: the pool row is created here, from the PoolManager's
+ *  Initialize in the same transaction. */
+ponder.on('LaunchHook:PoolRegistered', async ({ event, context }) => {
+  const { poolId, originalCreator, creatorFeeRecipient } = event.args
+  const d = dep(context)
+  const init = findInitialize(await receiptLogs(context, event.transaction.hash), d.poolManager, poolId)
+  if (!init || init.hooks !== d.hook) {
+    console.warn(`pool ${poolId}: no Initialize with our hook in ${event.transaction.hash}`)
+    return
+  }
   await context.db
     .insert(schema.pool)
     .values({
-      id: a.id,
-      currency0: a.currency0,
-      currency1: a.currency1,
-      tickSpacing: Number(a.tickSpacing),
-      initialSqrtPriceX96: a.sqrtPriceX96,
-      sqrtPriceX96: a.sqrtPriceX96,
-      tick: Number(a.tick),
+      id: poolId,
+      currency0: init.currency0,
+      currency1: init.currency1,
+      tickSpacing: init.tickSpacing,
+      initialSqrtPriceX96: init.sqrtPriceX96,
+      sqrtPriceX96: init.sqrtPriceX96,
+      tick: init.tick,
       seeded: 0n,
+      originalCreator,
+      creatorFeeRecipient,
     })
     .onConflictDoNothing()
-})
-
-ponder.on('LaunchHook:PoolRegistered', async ({ event, context }) => {
-  const { poolId, originalCreator, creatorFeeRecipient } = event.args
-  if (!(await context.db.find(schema.pool, { id: poolId }))) return
-  await context.db.update(schema.pool, { id: poolId }).set({ originalCreator, creatorFeeRecipient })
 })
 
 ponder.on('LaunchHook:Seeded', async ({ event, context }) => {
@@ -425,16 +413,11 @@ ponder.on('LaunchFactory:LaunchTaxConfigured', async ({ event, context }) => {
   const quote = (tokenIsCurrency0 ? p.currency1 : p.currency0) as Address
   const read = (functionName: 'name' | 'symbol' | 'contractURI') =>
     context.client.readContract({ abi: launchTokenAbi, address: token, functionName }).catch(() => '') as Promise<string>
-  const [rawName, rawSymbol, rawContractURI, rights, verified, qm, metadata, [tracker], pol] = await Promise.all([
+  const [rawName, rawSymbol, rawContractURI, rights, qm, metadata, [tracker], pol] = await Promise.all([
     read('name'),
     read('symbol'),
     read('contractURI'),
     context.client.readContract({ abi: launchFactoryAbi, address: d.factory, functionName: 'creatorRights', args: [token] }).catch(() => null),
-    d.dojangGate === zeroAddress
-      ? Promise.resolve(false)
-      : context.client
-          .readContract({ abi: dojangGateAbi, address: d.dojangGate, functionName: 'isVerified', args: [p.originalCreator ?? zeroAddress] })
-          .catch(() => false),
     quoteMeta(context, quote),
     metadataJson(context, token),
     context.db.sql.select().from(schema.dividend).where(eq(schema.dividend.token, lc(token))).limit(1),
@@ -460,7 +443,6 @@ ponder.on('LaunchFactory:LaunchTaxConfigured', async ({ event, context }) => {
     launcher: lc(event.transaction.from),
     creator: r?.currentCreator ?? p.originalCreator ?? zeroAddress,
     creatorFeeRecipient: r?.creatorFeeRecipient ?? p.creatorFeeRecipient ?? zeroAddress,
-    creatorVerified: verified as boolean,
     quote,
     quoteSymbol: qm.symbol,
     quoteDecimals: qm.decimals,
@@ -495,7 +477,8 @@ ponder.on('LaunchFactory:LaunchTaxConfigured', async ({ event, context }) => {
     priceWei: price,
     marketCapWei: mcap,
     athMarketCapWei: mcap,
-    marketCapEthWei: await toEth(context, quote, mcap),
+    marketCapEthWei: await toEth(context, ts, quote, mcap),
+    shieldedSupply: 0n,
     volumeWei: 0n,
     volumeEthWei: 0n,
     tradeCount: 0,
@@ -526,7 +509,7 @@ ponder.on('LaunchFactory:Launched', async ({ event, context }) => {
     tickSpacing: Number(tickSpacing),
     marketCapWei: mcap,
     athMarketCapWei: mcap,
-    marketCapEthWei: await toEth(context, t.quote, mcap),
+    marketCapEthWei: await toEth(context, ts, t.quote, mcap),
   })
   await addProtocol(context, { tokenCount: 1 })
   await bump(context, ts, { launched: 1 })
@@ -635,6 +618,7 @@ ponder.on('LaunchToken:Transfer', async ({ event, context }) => {
     if (was !== is) delta += is ? 1 : -1
   }
   if (!t) return // genesis mint to the hook, before the token row
+  await recordShield(context, event, token)
   // transfers to 0x0 / 0x…dEaD burn supply too
   const burn = lc(to) === zeroAddress || lc(to) === DEAD ? amount : 0n
   if (!delta && !burn) return
@@ -647,45 +631,79 @@ ponder.on('LaunchToken:Transfer', async ({ event, context }) => {
 })
 
 // ---------------------------------------------------------------------------
+// The confidential layer: wraps and unwraps are transfers into and out of the common vault
+// ---------------------------------------------------------------------------
+
+type TransferEvent = {
+  args: { from: Address; to: Address; value: bigint }
+  block: { timestamp: bigint; number: bigint }
+  transaction: { hash: Hex }
+  log: { logIndex: number }
+}
+
+async function recordShield(context: Context, event: TransferEvent, token: Address) {
+  const d = dep(context)
+  const vault = d.incoCommonVault
+  if (vault === zeroAddress) return
+  const from = lc(event.args.from)
+  const to = lc(event.args.to)
+  const amount = event.args.value
+  const wrap = to === vault
+  if ((!wrap && from !== vault) || from === to || !amount) return
+  await context.db.update(schema.token, { id: token }).set((r) => ({
+    shieldedSupply: wrap ? r.shieldedSupply + amount : r.shieldedSupply > amount ? r.shieldedSupply - amount : 0n,
+  }))
+  await context.db
+    .insert(schema.shieldEvent)
+    .values({
+      id: `${event.transaction.hash}-${event.log.logIndex}`,
+      token,
+      kind: wrap ? 'wrap' : 'unwrap',
+      // a wrap through our router is completed by its Shielded log right after (the recipient, the payer)
+      account: wrap ? from : to,
+      payer: null,
+      amount,
+      bought: false,
+      timestamp: Number(event.block.timestamp),
+      block: event.block.number,
+      tx: event.transaction.hash,
+    })
+    .onConflictDoNothing()
+  if (wrap && from === d.shieldRouter) {
+    await context.db
+      .insert(schema.pendingShield)
+      .values({ id: `${event.transaction.hash}-${token}`, shieldEventId: `${event.transaction.hash}-${event.log.logIndex}` })
+      .onConflictDoUpdate({ shieldEventId: `${event.transaction.hash}-${event.log.logIndex}` })
+  }
+}
+
+/** The router's own log, right after the wrap's transfer: whose encrypted balance, who paid, and whether it was a
+ *  buy (the pool's latest trade is in this transaction and went to the same recipient). */
+ponder.on('ShieldRouter:Shielded', async ({ event, context }) => {
+  const { token, payer, recipient } = event.args
+  const t = await context.db.find(schema.token, { id: token })
+  if (!t) return
+  const pending = await context.db.find(schema.pendingShield, { id: `${event.transaction.hash}-${lc(token)}` })
+  if (!pending) return
+  const tr = await currentTrade(context, t.poolId, event.transaction.hash)
+  const bought = !!tr && tr.isBuy && lc(tr.trader) === lc(recipient)
+  await context.db.update(schema.shieldEvent, { id: pending.shieldEventId }).set({ account: recipient, payer, bought })
+  await context.db.delete(schema.pendingShield, { id: pending.id })
+})
+
+/** Anyone may create a token's wrapper; only wrappers of our launches are kept. */
+ponder.on('WrapperFactory:WrapperCreated', async ({ event, context }) => {
+  const { erc20, ctoken } = event.args
+  if (!(await context.db.find(schema.token, { id: erc20 }))) return
+  await context.db.update(schema.token, { id: erc20 }).set({ wrapper: ctoken })
+  await context.db.insert(schema.protocolAccount).values({ id: ctoken, token: erc20, kind: 'wrapper' }).onConflictDoNothing()
+})
+
+// ---------------------------------------------------------------------------
 // Swaps
 // ---------------------------------------------------------------------------
 
 const abs = (x: bigint) => (x < 0n ? -x : x)
-
-/** Inserts the trade with the pool's own amounts; the hook's Trade log right after completes it. */
-ponder.on('PoolManager:Swap', async ({ event, context }) => {
-  const a = event.args
-  const p = await context.db.find(schema.pool, { id: a.id })
-  if (!p || !p.token) return
-  const t = await context.db.find(schema.token, { id: p.token })
-  if (!t) return
-  // amounts are the swapper's deltas: negative = paid into the pool
-  const quoteDelta = t.tokenIsCurrency0 ? a.amount1 : a.amount0
-  const tokenDelta = t.tokenIsCurrency0 ? a.amount0 : a.amount1
-  const isBuy = quoteDelta < 0n
-  const id = `${event.transaction.hash}-${event.log.logIndex}`
-  await context.db.insert(schema.trade).values({
-    id,
-    token: t.id,
-    poolId: a.id,
-    trader: event.transaction.from,
-    executor: a.sender,
-    isBuy,
-    quoteAmount: abs(quoteDelta),
-    tokenAmount: abs(tokenDelta),
-    ethValue: 0n,
-    feeWei: 0n,
-    burnAmount: 0n,
-    comment: `0x${'0'.repeat(64)}`,
-    priceWei: launchPoolPrice(a.sqrtPriceX96, !t.tokenIsCurrency0),
-    settled: false,
-    timestamp: Number(event.block.timestamp),
-    block: event.block.number,
-    tx: event.transaction.hash,
-    logIndex: event.log.logIndex,
-  })
-  await context.db.update(schema.pool, { id: a.id }).set({ sqrtPriceX96: a.sqrtPriceX96, tick: Number(a.tick), lastTradeId: id })
-})
 
 /** The pool's latest trade, when it belongs to this transaction. */
 async function currentTrade(context: Context, poolId: Hex, tx: Hex) {
@@ -695,21 +713,66 @@ async function currentTrade(context: Context, poolId: Hex, tx: Hex) {
   return tr && tr.tx === lc(tx) ? tr : null
 }
 
+/** One trade: the hook's Trade names the pool, the router and the quote tax; the amounts and the price after come
+ *  from the PoolManager's Swap right before it in the same transaction, the trader from the token's Transfer. */
 ponder.on('LaunchHook:Trade', async ({ event, context }) => {
   const { poolId, executor, quoteFeeAmount: fee, comment } = event.args
-  const tr = await currentTrade(context, poolId, event.transaction.hash)
-  if (!tr || tr.settled) return
-  const t = await context.db.find(schema.token, { id: tr.token })
+  const p = await context.db.find(schema.pool, { id: poolId })
+  if (!p?.token) return
+  const t = await context.db.find(schema.token, { id: p.token })
   if (!t) return
-  const ts = tr.timestamp
+  const d = dep(context)
+  const logs = await receiptLogs(context, event.transaction.hash)
+  const swap = findSwap(logs, d.poolManager, poolId, event.log.logIndex)
+  if (!swap) {
+    console.warn(`trade in ${event.transaction.hash}: no Swap of pool ${poolId} before log ${event.log.logIndex}`)
+    return
+  }
+  const ts = Number(event.block.timestamp)
+  // amounts are the swapper's deltas: negative = paid into the pool
+  const quoteDelta = t.tokenIsCurrency0 ? swap.amount1 : swap.amount0
+  const tokenDelta = t.tokenIsCurrency0 ? swap.amount0 : swap.amount1
+  const isBuy = quoteDelta < 0n
+  const pooled = abs(quoteDelta)
   // the quote tax always comes on top of what the pool saw: a buyer pays more, a seller receives less
-  const quoteAmount = tr.isBuy ? tr.quoteAmount + fee : tr.quoteAmount > fee ? tr.quoteAmount - fee : 0n
-  const [ethValue, feeEth] = await Promise.all([toEth(context, t.quote, quoteAmount), toEth(context, t.quote, fee)])
-  await context.db.update(schema.trade, { id: tr.id }).set({ executor, quoteAmount, feeWei: fee, ethValue, comment, settled: true })
+  const quoteAmount = isBuy ? pooled + fee : pooled > fee ? pooled - fee : 0n
+  const tokenAmount = abs(tokenDelta)
+  const price = launchPoolPrice(swap.sqrtPriceX96, !t.tokenIsCurrency0)
+  const trader = traderOf(logs, {
+    token: t.id,
+    poolManager: d.poolManager,
+    poolId,
+    isBuy,
+    swapLogIndex: swap.logIndex,
+    shieldRouter: d.shieldRouter,
+    ignore: [d.hook, d.escrow, DEAD],
+    fallback: event.transaction.from,
+  })
+  const [ethValue, feeEth] = await Promise.all([toEth(context, ts, t.quote, quoteAmount), toEth(context, ts, t.quote, fee)])
+  const id = `${event.transaction.hash}-${swap.logIndex}`
+  await context.db.insert(schema.trade).values({
+    id,
+    token: t.id,
+    poolId,
+    trader,
+    executor,
+    isBuy,
+    quoteAmount,
+    tokenAmount,
+    ethValue,
+    feeWei: fee,
+    burnAmount: 0n,
+    comment,
+    priceWei: price,
+    timestamp: ts,
+    block: event.block.number,
+    tx: event.transaction.hash,
+    logIndex: swap.logIndex,
+  })
+  await context.db.update(schema.pool, { id: poolId }).set({ sqrtPriceX96: swap.sqrtPriceX96, tick: swap.tick, lastTradeId: id })
 
-  const price = tr.priceWei
   const mcap = mcapOf(price, t.supply, t.burned)
-  const mcapEth = await toEth(context, t.quote, mcap)
+  const mcapEth = await toEth(context, ts, t.quote, mcap)
   await context.db.update(schema.token, { id: t.id }).set((r) => ({
     priceWei: price,
     marketCapWei: mcap,
@@ -718,8 +781,8 @@ ponder.on('LaunchHook:Trade', async ({ event, context }) => {
     volumeWei: r.volumeWei + quoteAmount,
     volumeEthWei: r.volumeEthWei + ethValue,
     tradeCount: r.tradeCount + 1,
-    buyCount: r.buyCount + (tr.isBuy ? 1 : 0),
-    sellCount: r.sellCount + (tr.isBuy ? 0 : 1),
+    buyCount: r.buyCount + (isBuy ? 1 : 0),
+    sellCount: r.sellCount + (isBuy ? 0 : 1),
     lastTradeAt: ts,
     feesWei: r.feesWei + fee,
   }))
@@ -727,15 +790,15 @@ ponder.on('LaunchHook:Trade', async ({ event, context }) => {
   await addProtocol(context, { volumeWei: ethValue, feesWei: feeEth, tradeCount: 1 })
   await bump(context, ts, {
     volumeWei: ethValue,
-    buyVolumeWei: tr.isBuy ? ethValue : 0n,
-    sellVolumeWei: tr.isBuy ? 0n : ethValue,
+    buyVolumeWei: isBuy ? ethValue : 0n,
+    sellVolumeWei: isBuy ? 0n : ethValue,
     feesWei: feeEth,
     trades: 1,
-    buys: tr.isBuy ? 1 : 0,
-    sells: tr.isBuy ? 0 : 1,
+    buys: isBuy ? 1 : 0,
+    sells: isBuy ? 0 : 1,
   })
-  await recordTrader(context, tr.trader, ts, ethValue)
-  await recordPosition(context, t.id, tr.trader, tr.isBuy, quoteAmount, tr.tokenAmount, ts)
+  await recordTrader(context, trader, ts, ethValue)
+  await recordPosition(context, t.id, trader, isBuy, quoteAmount, tokenAmount, ts)
 })
 
 ponder.on('LaunchHook:BurnTaxCredited', async ({ event, context }) => {
@@ -766,35 +829,8 @@ type Bucket = 'protocol' | 'antiSnipe' | 'creator' | 'dividend' | 'redirected' |
 type CreditEvent = {
   args: { poolId: Hex; recipient?: Address; dividend?: Address; currency: Address; amount: bigint }
   block: { timestamp: bigint; number: bigint }
-  transaction: { hash: Hex; from: Address; input: Hex }
+  transaction: { hash: Hex; from: Address }
   log: { logIndex: number }
-}
-
-/** A protocol fee credited in a transaction that carries builder codes: one builder_tx row, with the trade's volume. */
-async function recordBuilderFee(context: Context, event: CreditEvent, token: Address, feeEth: bigint) {
-  const codes = readBuilderCodes(event.transaction.input)
-  if (!codes.length) return
-  const tr = await currentTrade(context, event.args.poolId, event.transaction.hash)
-  await context.db
-    .insert(schema.builderTx)
-    .values({
-      id: `${event.transaction.hash}-${event.log.logIndex}`,
-      codes: codes.slice(0, 4).join(','),
-      code: codes[0]!,
-      kind: 'trade',
-      token,
-      sender: event.transaction.from,
-      currency: event.args.currency,
-      feeWei: event.args.amount,
-      feeEthWei: feeEth,
-      volumeWei: tr?.quoteAmount ?? 0n,
-      volumeEthWei: tr?.ethValue ?? 0n,
-      tradeId: tr?.id ?? null,
-      timestamp: Number(event.block.timestamp),
-      block: event.block.number,
-      tx: event.transaction.hash,
-    })
-    .onConflictDoNothing()
 }
 
 async function onCredit(context: Context, event: CreditEvent, kind: Bucket) {
@@ -805,7 +841,7 @@ async function onCredit(context: Context, event: CreditEvent, kind: Bucket) {
   const t = await context.db.find(schema.token, { id: p.token })
   if (!t) return
   const ts = Number(event.block.timestamp)
-  const eth = await toEth(context, currency, amount)
+  const eth = await toEth(context, ts, currency, amount)
   const creator = kind === 'creator' ? amount : 0n
   await context.db
     .insert(schema.escrowCredit)
@@ -819,8 +855,6 @@ async function onCredit(context: Context, event: CreditEvent, kind: Bucket) {
     }))
     await addProtocol(context, { protocolFeesWei: eth })
     await bump(context, ts, { protocolFeesWei: eth })
-    // only the protocol's own share counts for builders: not redirected dividend shares, not the anti-snipe surcharge
-    if (kind === 'protocol') await recordBuilderFee(context, event, t.id, eth)
   } else if (kind === 'antiSnipe') {
     await context.db.update(schema.token, { id: t.id }).set((r) => ({ antiSnipeFeesWei: r.antiSnipeFeesWei + amount }))
     await addProtocol(context, { antiSnipeFeesWei: eth })
@@ -894,7 +928,7 @@ ponder.on('FeeEscrow:Claimed', async ({ event, context }) => {
       .update(schema.escrowCredit, { recipient: row.recipient, currency: row.currency, token: row.token })
       .set({ claimedWei: row.creditedWei, lastClaimAt: ts })
   }
-  const eth = await toEth(context, currency, amount)
+  const eth = await toEth(context, ts, currency, amount)
   await addProtocol(context, { claimedWei: eth })
   await bump(context, ts, { claimedWei: eth })
 })
@@ -981,7 +1015,7 @@ ponder.on('Dividend:DividendPaid', async ({ event, context }) => {
   await upsertDividendHolder(context, dv.id, dv.token, holder, {}, amount)
   await context.db.update(schema.dividend, { id: dv.id }).set((r) => ({ paidWei: r.paidWei + amount }))
   const t = await context.db.find(schema.token, { id: dv.token })
-  if (t) await addProtocol(context, { dividendsPaidWei: await toEth(context, t.quote, amount) })
+  if (t) await addProtocol(context, { dividendsPaidWei: await toEth(context, event.block.timestamp, t.quote, amount) })
 })
 
 ponder.on('Dividend:DividendReceiverSet', async ({ event, context }) => {
