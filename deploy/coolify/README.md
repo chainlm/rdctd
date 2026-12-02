@@ -6,7 +6,7 @@ ve API'yi HTTPS üzerinden okur.
 
 | Ağ | Sunucu | Durum |
 |---|---|---|
-| Base Sepolia (testnet) | Hetzner `77.42.90.52` (Bootr ve Ballast ile ortak, panel `coolify.bootr.fun`) | kurulacak |
+| Base Sepolia (testnet) | Hetzner `77.42.90.52` (Bootr ve Ballast ile ortak, panel `coolify.bootr.fun`) | **yayında** (2026-12-02): `https://api.rdctd.fun`, Coolify projesi `rdctd`, uygulama `rdctd-stack` (`miinhqzv8vlggcdpgtiq5gwm`) |
 | Base (mainnet) | **ayrı sunucu**, kendi Coolify'ı ve kendi veritabanıyla (karar: 2026-12-02) | sonra |
 
 Bir uygulama tek ağa hizmet eder: veritabanı ilk çalışan zincire kilitlenir (`rdctd_meta.network`), başka zincire
@@ -23,7 +23,9 @@ Aynı compose dosyası testnet sunucusunda Coolify dışında, geçici bir adla 
   1,9 GB);
 - Coinbase RPC'si sunucudan erişilebiliyor (200, 0,2 sn).
 
-Coolify'ın kendisiyle (panelden kaynak, alan adı, sertifika, otomatik yayın) henüz denenmedi.
+Ardından aynı dosya Coolify üzerinden kuruldu (API ile: proje, uygulama, değişkenler, alan adı, yayın): ilk yayın 144
+saniye sürdü, API alan adından Let's Encrypt sertifikasıyla cevap veriyor, gecikme 3 saniye. Otomatik yayın (GitHub
+webhook'u) kurulmadı; yayın elle ya da API ile tetiklenir.
 
 ## Bir kez yapılacaklar
 
@@ -48,16 +50,17 @@ Coolify'ın kendisiyle (panelden kaynak, alan adı, sertifika, otomatik yayın) 
    | `SITE_URL` | sitenin adresi (monitor erişilebilirliğini yoklar) |
 
 4. **Alan adı.** Yalnızca `api` servisine: uygulama → Domains → `api` → `https://api.rdctd.fun:42069` (sondaki sayı
-   konteynerin portudur; dışarıya 443 açılır). DNS'te `api` için sunucunun IP'sine bir A kaydı gerekir. Alan adı
-   alınana kadar `https://rdctd-api.77.42.90.52.sslip.io:42069` kullanılabilir. Diğer servislere alan adı verilmez.
+   konteynerin portudur; dışarıya 443 açılır). DNS'te (Namecheap) `api` için sunucunun IP'sine bir A kaydı vardır.
+   Birden çok adres virgülle yazılır. Diğer servislere alan adı verilmez.
 5. **Deploy.** İlk yayından sonra `https://<api alan adı>/lag` birkaç dakika içinde küçük bir `lagSeconds`
    göstermelidir; `schema` alanı `rdctd_blue_<kimlik>` biçimindedir.
 6. **Site.** Vercel'de `NEXT_PUBLIC_INDEXER_URL` bu API adresine ayarlanır.
 
 ## Yayın
 
-`main`'e gönderilen her değişiklik için Coolify'da **Redeploy** (ya da uygulamanın webhook'u GitHub'a eklenirse
-kendiliğinden). Derleme sunucuda yapılır ve bir dakikayı bulur.
+`main`'e gönderilen her değişiklik için Coolify'da **Redeploy**, ya da API ile (panel yalnızca sunucunun içinden
+erişilir; token kök `.env` dosyasında `COOLIFY_TOKEN`):
+`curl -X POST -H "Authorization: Bearer $COOLIFY_TOKEN" -H "Content-Type: application/json" http://127.0.0.1:8000/api/v1/deploy -d '{"uuid":"miinhqzv8vlggcdpgtiq5gwm"}'`. Derleme sunucuda yapılır ve bir dakikayı bulur.
 
 Indexer'ın şeması, imajın kendi hesapladığı kimlikle adlanır: indekslemeyi biçimlendiren dosyaların (işleyiciler, şema,
 ayar, SDK, giriş betiği, yamalar, kilit dosyası) özeti. Bu dosyalar değişmediyse yeniden yayın aynı şemayı sürdürür;
