@@ -23,9 +23,9 @@ const targets = [
   ['DividendDeployer.sol', 'DividendDeployer', 'dividendDeployerAbi'],
   ['DividendClaimHelper.sol', 'DividendClaimHelper', 'dividendClaimHelperAbi'],
   ['AnnouncementRegistry.sol', 'AnnouncementRegistry', 'announcementRegistryAbi'],
-  ['DojangGate.sol', 'DojangGate', 'dojangGateAbi'],
   ['SwapRouter.sol', 'SwapRouter', 'swapRouterAbi'],
   ['LaunchBuyAdapter.sol', 'LaunchBuyAdapter', 'launchBuyAdapterAbi'],
+  ['ShieldRouter.sol', 'ShieldRouter', 'shieldRouterAbi'],
 ]
 
 // Uniswap v4 ABIs come from the interfaces in our v4 lib. They are not part of the project build, so they are
@@ -56,7 +56,7 @@ for (const [file, name, exportName] of targets) {
   emit(exportName, JSON.parse(readFileSync(path, 'utf8')).abi)
 }
 
-const tmp = mkdtempSync(join(tmpdir(), 'ballast-v4abi-'))
+const tmp = mkdtempSync(join(tmpdir(), 'rdctd-v4abi-'))
 try {
   execFileSync(
     'forge',

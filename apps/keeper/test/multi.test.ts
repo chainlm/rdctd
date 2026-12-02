@@ -1,7 +1,7 @@
 // Every registered quote: discovery through the indexer, confirmation on chain, one batched write.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { startTickForMarketCap } from '@ballast/sdk'
+import { startTickForMarketCap } from '@rdctd/sdk'
 import type { Address } from 'viem'
 import { createKeeper, STALE_BACKOFF_MS, type KeeperSettings } from '../src/keeper.ts'
 import { silent } from '../src/log.ts'

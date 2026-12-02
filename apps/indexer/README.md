@@ -1,10 +1,10 @@
-# @ballast/indexer
+# @rdctd/indexer
 
 Ponder 0.17 indexer and read-only REST API (Hono) for the Ballast v2 launchpad: tokens launched straight into their
 own pool with our hook, swap taxes held in FeeEscrow, dividend trackers, creator rights and announcements.
 
 - `ponder.config.ts`: contracts and the chain (addresses and start block from `contracts/deployments/launchpad/<chainId>.json`
-  through `@ballast/sdk`; without a v2 deployment the config still builds with zero addresses and indexes nothing).
+  through `@rdctd/sdk`; without a v2 deployment the config still builds with zero addresses and indexes nothing).
 - `ponder.schema.ts`: tables. `src/index.ts`: event handlers. `src/api/index.ts`: the REST endpoints.
 
 ## Environment
@@ -32,8 +32,8 @@ The indexer resolves the chain from `PONDER_CHAIN`, so the local chain must use 
 anvil --chain-id 91342 --port 8549
 # deploy the suite to it (contracts/script/DeployLaunchpad.s.sol) so that
 # contracts/deployments/launchpad/91342.json holds the local addresses and startBlock, then:
-pnpm --filter @ballast/sdk gen:abis   # regenerates the SDK ABIs and deployments from contracts/
-GIWA_SEPOLIA_RPC_URL=http://127.0.0.1:8549 pnpm --filter @ballast/indexer dev
+pnpm --filter @rdctd/sdk gen:abis   # regenerates the SDK ABIs and deployments from contracts/
+GIWA_SEPOLIA_RPC_URL=http://127.0.0.1:8549 pnpm --filter @rdctd/indexer dev
 curl localhost:42069/lag
 ```
 
@@ -43,9 +43,9 @@ chain. Changing `ponder.schema.ts` makes `ponder dev` exit (75); start it again.
 ## Run against GIWA Sepolia
 
 ```sh
-pnpm --filter @ballast/indexer codegen
-pnpm --filter @ballast/indexer dev                 # PGlite, public RPC
-DATABASE_URL=postgres://… pnpm --filter @ballast/indexer start --schema ballast_local
+pnpm --filter @rdctd/indexer codegen
+pnpm --filter @rdctd/indexer dev                 # PGlite, public RPC
+DATABASE_URL=postgres://… pnpm --filter @rdctd/indexer start --schema ballast_local
 ```
 
 The first sync reads every PoolManager `Initialize` and `Swap` from the start block (the pool id cannot be filtered

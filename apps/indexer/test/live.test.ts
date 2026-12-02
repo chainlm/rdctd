@@ -1,5 +1,5 @@
 // E2: the live stream's event logic, the shared poller and the stream hub (src/api/live.ts).
-// Run: pnpm --filter @ballast/indexer test
+// Run: pnpm --filter @rdctd/indexer test
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ACCOUNT_CAP, buildEvent, createHub, decodeCheckpoint, frame, ROW_CAP, startPoller, TOKEN_CAP, type TickRows } from '../src/api/live.ts'

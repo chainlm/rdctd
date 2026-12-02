@@ -30,7 +30,7 @@ export function poolIdOf(key: PoolKey): Hex {
   return keccak256(encodeAbiParameters(poolKeyAbi, [key]))
 }
 
-/** Chainlink aggregator (ETH/USD on Ethereum mainnet, display only). */
+/** Chainlink aggregator (ETH/USD on Base mainnet, display only). */
 export const aggregatorAbi = [
   {
     type: 'function',
@@ -61,16 +61,16 @@ export const aggregatorAbi = [
 ] as const
 
 /**
- * ETH/USD for display on the launchpad site (dollar figures only; nothing on-chain uses it). GIWA has no price feed,
- * so it is read from Chainlink's ETH/USD aggregator on Ethereum mainnet through a public RPC, by the indexer once a
- * minute (the site reads /prices) or by the browser as a fallback.
+ * ETH/USD for display on the launchpad site (dollar figures only; nothing on-chain uses it): Chainlink's ETH/USD
+ * aggregator on Base mainnet (8 decimals), read through a public RPC by the indexer once a minute (the site reads
+ * /prices) or by the browser as a fallback. The testnet shows the mainnet price too.
  */
-export const ETH_USD_PRICE_RPC = 'https://ethereum-rpc.publicnode.com'
+export const ETH_USD_PRICE_RPC = 'https://mainnet.base.org'
 
-/** The Ethereum mainnet RPC to read `ETH_USD_PRICE_FEED` through: the caller's own endpoint when it gives one (an
+/** The Base mainnet RPC to read `ETH_USD_PRICE_FEED` through: the caller's own endpoint when it gives one (an
  *  http(s) URL), otherwise the public default `ETH_USD_PRICE_RPC`. */
 export function ethUsdPriceRpcUrl(override?: string | null): string {
   const url = override?.trim()
   return url && /^https?:\/\//.test(url) ? url : ETH_USD_PRICE_RPC
 }
-export const ETH_USD_PRICE_FEED = '0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419' as const
+export const ETH_USD_PRICE_FEED = '0x71041dddad3595F9CEd3DcCFBe3D1F4b0a16Bb70' as const

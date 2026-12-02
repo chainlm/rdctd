@@ -1,7 +1,7 @@
 // The container entry's network guard (scripts/indexer-entry.mjs): which chain a container is set to, and the claim
 // that keeps one database to one chain. The SQL itself is exercised against Postgres in the deploy check
 // (deploy/coolify/README.md, "Ağ koruması"); here a recording client stands in for it.
-// Run: pnpm --filter @ballast/indexer test
+// Run: pnpm --filter @rdctd/indexer test
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 // @ts-expect-error: a plain .mjs script without types

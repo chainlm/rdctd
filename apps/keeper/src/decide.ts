@@ -3,7 +3,7 @@
 // quote's overrides to `policy` (its own target or step limit) before calling. The tick math is the SDK's (`openingMarketCap`,
 // `startTickForMarketCap`), the same the admin panel's QuotesCard uses, so the keeper and the owner always agree on
 // what a market cap means.
-import { MAX_TICK, MIN_TICK, openingMarketCap, startTickForMarketCap } from '@ballast/sdk'
+import { MAX_TICK, MIN_TICK, openingMarketCap, startTickForMarketCap } from '@rdctd/sdk'
 import type { Policy } from './config.ts'
 import type { QuotePrice } from './quotes.ts'
 

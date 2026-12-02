@@ -1,6 +1,6 @@
 // Environment -> typed config. The key is read here and never logged: `describeConfig` prints only whether it is
 // set, and every URL as its host.
-import { ETH_USD_PRICE_RPC, resolveLaunchpadNetwork, type ResolvedLaunchpadNetwork } from '@ballast/sdk'
+import { ETH_USD_PRICE_RPC, resolveLaunchpadNetwork, type ResolvedLaunchpadNetwork } from '@rdctd/sdk'
 import { hostOf } from './log.ts'
 
 export const DEFAULT_RPC_URL = 'https://sepolia-rpc.giwa.io'
@@ -168,9 +168,7 @@ export function loadConfig(env: Env = process.env): Config {
   const rpcUrl = env.RPC_URL?.trim() || DEFAULT_RPC_URL
   const network = resolveLaunchpadNetwork({
     network: env.LAUNCHPAD_NETWORK,
-    chainId: env.CHAIN_ID,
     rpcUrl,
-    explorerUrl: env.EXPLORER_URL,
   })
 
   const quotes = parseSelectors(env, 'KEEPER_QUOTES', 'all')

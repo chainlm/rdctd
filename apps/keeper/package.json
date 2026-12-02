@@ -1,5 +1,5 @@
 {
-  "name": "@ballast/keeper",
+  "name": "@rdctd/keeper",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,7 +10,7 @@
     "test": "node --test --experimental-strip-types --disable-warning=ExperimentalWarning test/*.test.ts"
   },
   "dependencies": {
-    "@ballast/sdk": "workspace:*",
+    "@rdctd/sdk": "workspace:*",
     "viem": "2.56.9"
   },
   "devDependencies": {

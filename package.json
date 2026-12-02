@@ -1,5 +1,5 @@
 {
-  "name": "ballast",
+  "name": "rdctd",
   "private": true,
   "packageManager": "pnpm@10.33.0",
   "engines": {
@@ -13,7 +13,7 @@
     "test": "turbo run test",
     "contracts:build": "cd contracts && forge build",
     "contracts:test": "cd contracts && forge test",
-    "abis": "pnpm --filter @ballast/sdk gen:abis",
+    "abis": "pnpm --filter @rdctd/sdk gen:abis",
     "format": "prettier --write \"**/*.{ts,tsx,json,md,css}\" --ignore-path .gitignore"
   },
   "devDependencies": {

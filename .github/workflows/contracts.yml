@@ -17,7 +17,7 @@ jobs:
   contracts:
     runs-on: ubuntu-latest
     env:
-      FORK_RPC_URL: ${{ secrets.FORK_RPC_URL }}
+      BASE_FORK_RPC: ${{ secrets.BASE_FORK_RPC }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,7 +38,7 @@ jobs:
         run: forge test -vvv
         env:
           FOUNDRY_PROFILE: ci
-      - name: Fork tests (only with a FORK_RPC_URL secret)
-        if: env.FORK_RPC_URL != ''
+      - name: Base fork tests (only with a BASE_FORK_RPC secret)
+        if: env.BASE_FORK_RPC != ''
         working-directory: contracts
         run: forge test --match-path "test/fork/*" -vvv

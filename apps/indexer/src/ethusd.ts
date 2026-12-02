@@ -11,7 +11,7 @@
 // with none at all the asset reads 0 until the next lookup. Rounds older than the feed's current phase are not searched:
 // such a moment gets the phase's first answer.
 import { createPublicClient, http, type Address } from 'viem'
-import { aggregatorAbi, ETH_USD_PRICE_FEED, ethUsdPriceRpcUrl } from '@ballast/sdk'
+import { aggregatorAbi, ETH_USD_PRICE_FEED, ethUsdPriceRpcUrl } from '@rdctd/sdk'
 
 /** OP Stack predeploy: the Ethereum block an L2 block builds on. */
 export const L1_BLOCK = '0x4200000000000000000000000000000000000015' as Address

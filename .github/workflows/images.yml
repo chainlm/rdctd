@@ -217,8 +217,8 @@ jobs:
           for v in NEXT_PUBLIC_RPC_URL NEXT_PUBLIC_RPC_FALLBACKS NEXT_PUBLIC_L1_RPC_URL NEXT_PUBLIC_PINATA_GATEWAY NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID NEXT_PUBLIC_NETWORK NEXT_PUBLIC_CHAIN_ID NEXT_PUBLIC_EXPLORER_URL NEXT_PUBLIC_PRECONF_RPC_URL NEXT_PUBLIC_DOJANG_HELP_URL NEXT_PUBLIC_PRIVY_APP_ID NEXT_PUBLIC_X_BOT_HANDLE NEXT_PUBLIC_AUDIT_REPORT_URL NEXT_PUBLIC_AUDITOR; do
             if [ -z "${!v}" ]; then unset "$v"; fi
           done
-          pnpm install --frozen-lockfile --filter "@ballast/web..."
-          pnpm --filter @ballast/web exec next build
+          pnpm install --frozen-lockfile --filter "@rdctd/web..."
+          pnpm --filter @rdctd/web exec next build
       - name: Build and push
         if: env.BUILD == 'true'
         uses: docker/build-push-action@v6

@@ -149,7 +149,7 @@ contract DeployLibAudit is Test, LaunchDeployLib {
 
     // ---------------------------------------------------------------- genesis launch
 
-    function test_ballastGenesis_creatorIsTreasuryNotDeployer() public view {
+    function test_genesis_creatorIsTreasuryNotDeployer() public view {
         LaunchFactoryCore.CreatorRights memory r = d.factory.creatorRights(d.genesis);
         assertEq(r.originalCreator, treasury, "originalCreator of record");
         assertEq(r.currentCreator, treasury);

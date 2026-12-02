@@ -1,5 +1,5 @@
 {
-  "name": "@ballast/xbot",
+  "name": "@rdctd/monitor",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.12.0",
-    "@ballast/sdk": "workspace:*",
+    "@rdctd/sdk": "workspace:*",
     "pg": "8.23.0",
     "viem": "2.56.9"
   },

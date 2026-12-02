@@ -11,7 +11,6 @@ optimizer = true
 optimizer_runs = 200
 bytecode_hash = "none"
 fs_permissions = [{ access = "read-write", path = "./deployments" }]
-# script/_old holds the pre-v2 deploy script (parked by C1, rewritten by C2); it no longer compiles.
 
 [profile.default.fuzz]
 runs = 512

@@ -3,7 +3,7 @@ import { db, publicClients } from 'ponder:api'
 import schema from 'ponder:schema'
 import { and, asc, desc, eq, gt, gte, inArray, lt, or, sql } from 'ponder'
 import { createPublicClient, erc20Abi, http, zeroAddress, type Address } from 'viem'
-import { aggregatorAbi, clientAddress, ETH_USD_PRICE_FEED, ETH_USD_PRICE_RPC, stateViewAbi } from '@ballast/sdk'
+import { aggregatorAbi, clientAddress, ETH_USD_PRICE_FEED, ETH_USD_PRICE_RPC, stateViewAbi } from '@rdctd/sdk'
 import { deployment } from '../deployment'
 import { ethUsdNow } from '../ethusd'
 import { ethPerUnit, priceKindOf, type PriceReader } from '../quotes'
@@ -53,7 +53,7 @@ function ttlFor(path: string): number {
 // costs about as much to send as a 429 does, so limiting those would only refuse visitors who share an address
 // (carrier NAT, offices) without saving anything. What it stops is one client making the database work, e.g. by
 // varying query strings. The client is Cloudflare's cf-connecting-ip when the request really came from Cloudflare, and
-// the connecting address otherwise (clientAddress, @ballast/sdk): someone going straight at the server's IP cannot pick
+// the connecting address otherwise (clientAddress, @rdctd/sdk): someone going straight at the server's IP cannot pick
 // a new address per request.
 const WINDOW_MS = 60_000
 const MAX_PER_WINDOW = Number(process.env.RATE_LIMIT_PER_MIN) || 1200

@@ -1,10 +1,11 @@
-# Ballast v2 launch suite (`contracts/src/launchpad`)
+# Rdctd launch suite (`contracts/src/launchpad`)
 
 A port of an MIT-licensed Uniswap v4 tax-token launch suite (verified source fetched from Base, 2026) onto our own
-Uniswap v4 libraries for GIWA Sepolia (chain id 91342, Cancun). Mechanics, numbers, constants, struct fields, event and
-error names are unchanged; only contract/library/file names were made Ballast-neutral. Every ported file carries the MIT
+Uniswap v4 libraries (Cancun), deployed on Base and Base Sepolia. Mechanics, numbers, constants, struct fields, event and
+error names are unchanged; only contract/library/file names changed. Every ported file carries the MIT
 SPDX tag plus the line `// Ported from an MIT-licensed launch suite deployed on Base (2026); mechanics unchanged.`
-`DojangGate.sol` is Ballast's own and untouched.
+Our own additions live in `periphery/`: `SwapRouter`, `LaunchBuyAdapter` and `ShieldRouter` (buy and wrap into the
+confidential token). The one change to the ported code is `TOKEN_ADDRESS_SUFFIX = 0xdc7d`.
 
 ## File map (new ← original)
 
@@ -17,18 +18,17 @@ SPDX tag plus the line `// Ported from an MIT-licensed launch suite deployed on 
 | `LaunchOperations.sol` | `TaxLaunchOperations` | **external library** (public functions), see linking below |
 | `LaunchHook.sol` | `TaxLaunchHook` | the single shared v4 hook |
 | `BaseHook.sol` | `BaseHook` (in-repo) | kept, see below |
-| `FeeEscrow.sol` | `FeeEscrow` | replaces the old Ballast `FeeEscrow.sol` |
+| `FeeEscrow.sol` | `FeeEscrow` | |
 | `LaunchTokenDeployer.sol` / `LaunchToken.sol` | `TaxLaunchTokenDeployer` / `TaxLaunchToken` | `ITaxLaunchTokenFactory` → `ILaunchTokenFactory` |
 | `Dividend.sol` / `DividendDeployer.sol` / `DividendClaimHelper.sol` | `TaxDividend` / `TaxDividendDeployer` / `TaxDividendClaimHelper` | inner interfaces lose the `Tax` prefix the same way |
 | `LaunchConsent.sol`, `AnnouncementRegistry.sol` | same names | |
 | `FeeMath.sol` | `TaxFeeMath` | structs keep their names (`TaxConfiguration`, `TaxPolicy`, ...) |
-| `LaunchConstants.sol` | `TaxSuiteConstants` | plus two Ballast constants for DojangGate (see deviations) |
+| `LaunchConstants.sol` | `TaxSuiteConstants` | |
 | `LaunchBuyAdapterBase.sol` | `LaunchBuyAdapterBase` | abstract base for the adapter C2 writes; the original router-specific adapter and its two router interfaces were not ported |
 | `interfaces/IQuoteRegistry.sol` | `IRWAQuoteRegistry` | |
 | `interfaces/IDividend.sol`, `IDividendClaimHelper.sol`, `IFeeAdmin.sol` | `ITaxDividend`, `ITaxDividendClaimHelper`, `ITaxFeeAdmin` | |
 | `interfaces/ILaunchBuyAdapter.sol`, `ICreatorRightsReceiver.sol`, `ILaunchTokenMetadata.sol`, `ILaunchConsent.sol` | same names | |
 | `libraries/CurrencySettler.sol` | v4-core `test/utils/CurrencySettler.sol` (MIT) | see substitutions |
-| `interfaces/ILaunch.sol` | — (Ballast) | only `IDojangScroll`, so the untouched `DojangGate.sol` compiles |
 
 ## Uniswap v4 version adaptations
 
@@ -65,8 +65,7 @@ Ours is v4-periphery `main` @ 9969eec4 with v4-core v4.0.0, which moved them to 
 
 - NatSpec only: references to other chains, the original router and an upstream reference were neutralised
   (`LaunchFactory`, `LaunchHook.initialize`, `Dividend`, `BaseHook`, `IQuoteRegistry`, `LaunchToken` titles). No code.
-- `LaunchConstants` gained `MAX_ATTESTERS = 8` and `DOJANG_GAS = 100_000` (recovered from the pre-v2 constants file)
-  and `interfaces/ILaunch.sol` holds `IDojangScroll`: both exist only so `DojangGate.sol` keeps compiling untouched.
+- `LaunchFactory.TOKEN_ADDRESS_SUFFIX` is `0xdc7d` (the original: `0xcccc`).
 - `forge fmt` (line length 120) reflowed a few signatures; token-for-token the code is identical to the original
   after the renames (verified by a whitespace/comment-insensitive diff during the port).
 - Sizes are ~40-110 B smaller than on Base because our `foundry.toml` sets `bytecode_hash = "none"`.

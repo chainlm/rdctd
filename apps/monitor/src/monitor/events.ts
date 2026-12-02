@@ -8,7 +8,7 @@ import {
   launchFactoryAbi,
   launchHookAbi,
   type LaunchpadDeployment,
-} from '@ballast/sdk'
+} from '@rdctd/sdk'
 import {
   decodeEventLog,
   getAddress,

@@ -10,7 +10,7 @@ COPY patches patches
 COPY packages/sdk/package.json packages/sdk/
 COPY apps/keeper/package.json apps/keeper/
 # all dependencies (not --prod): the SDK resolves viem through its own devDependency link
-RUN CI=true pnpm install --frozen-lockfile --filter "@ballast/keeper..."
+RUN CI=true pnpm install --frozen-lockfile --filter "@rdctd/keeper..."
 COPY packages/sdk packages/sdk
 COPY apps/keeper apps/keeper
 WORKDIR /app/apps/keeper

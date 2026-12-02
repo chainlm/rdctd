@@ -1,5 +1,5 @@
 // Shared fixtures: the default and the band-only policy, the deploy script's floored opening tick, and an in-memory chain.
-import { LAUNCH_SUPPLY, NATIVE_QUOTE, TICK_SPACING } from '@ballast/sdk'
+import { LAUNCH_SUPPLY, NATIVE_QUOTE, TICK_SPACING } from '@rdctd/sdk'
 import type { Address, Hex } from 'viem'
 import { ChainRevert, type KeeperChain, type Snapshot, type TickUpdate, type TxStatus } from '../src/chain.ts'
 import { loadConfig, type Policy } from '../src/config.ts'

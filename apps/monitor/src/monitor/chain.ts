@@ -6,7 +6,7 @@ import {
   launchHookAbi,
   type LaunchpadDeployment,
   type TaxPolicy,
-} from '@ballast/sdk'
+} from '@rdctd/sdk'
 import {
   createPublicClient,
   erc20Abi,

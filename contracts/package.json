@@ -1,5 +1,5 @@
 {
-  "name": "@ballast/contracts",
+  "name": "@rdctd/contracts",
   "private": true,
   "scripts": {
     "build": "forge build",

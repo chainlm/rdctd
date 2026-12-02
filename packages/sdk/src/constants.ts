@@ -24,7 +24,7 @@ export const TICK_SPACING = 200
 /** Launch pools charge no LP fee; all economics are the hook's tax. */
 export const LAUNCH_POOL_FEE = 0
 /** Every launch token address ends in these 16 bits (`LaunchFactory.TOKEN_ADDRESS_SUFFIX`). */
-export const TOKEN_ADDRESS_SUFFIX = 0xcccc
+export const TOKEN_ADDRESS_SUFFIX = 0xdc7d
 /** `Band.upperOffset` meaning "to the furthest usable tick" (type(int24).max). */
 export const BAND_TAIL = 8_388_607
 export const MIN_TICK = -887_272

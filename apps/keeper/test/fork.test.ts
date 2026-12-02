@@ -12,7 +12,7 @@ import {
   NATIVE_QUOTE,
   openingMarketCap,
   startTickForMarketCap,
-} from '@ballast/sdk'
+} from '@rdctd/sdk'
 import { createPublicClient, createWalletClient, decodeFunctionData, http, parseEther, toHex, type Address } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { ChainRevert, createKeeperChain, GAS_LIMIT, gasLimitFor, type KeeperChain } from '../src/chain.ts'

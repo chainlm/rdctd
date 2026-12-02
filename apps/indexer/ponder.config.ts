@@ -10,7 +10,7 @@ import {
   launchTokenAbi,
   poolManagerAbi,
   resolveLaunchpadNetwork,
-} from '@ballast/sdk'
+} from '@rdctd/sdk'
 
 // Ballast launchpad on GIWA. PONDER_CHAIN = giwa-sepolia (91342, default) or giwa (mainnet, not live yet: its chain
 // id and RPC come from GIWA_CHAIN_ID and GIWA_RPC_URL once they exist, see docs/MAINNET.md).

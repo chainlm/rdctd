@@ -1,7 +1,7 @@
 // `pnpm monitor`: the monitor alone, for a local look or a replay. The cursor is kept in memory (never in the
 // service's database) and alerts are printed unless MONITOR_DRY_RUN=0. Examples:
-//   MONITOR_FROM_BLOCK=deploy MONITOR_ONCE=1 pnpm --filter @ballast/xbot monitor   # every owner event since the deploy
-//   pnpm --filter @ballast/xbot monitor                                              # follow the chain from now
+//   MONITOR_FROM_BLOCK=deploy MONITOR_ONCE=1 pnpm --filter @rdctd/monitor monitor   # every owner event since the deploy
+//   pnpm --filter @rdctd/monitor monitor                                              # follow the chain from now
 import { log } from './log.ts'
 import { describeMonitorConfig, errText, loadMonitorConfig } from './monitor/config.ts'
 import { startMonitor } from './monitor/index.ts'

@@ -2,10 +2,10 @@
 # Publishes the source of every launchpad contract of a deployment on its Blockscout explorer:
 #
 #   EXPLORER_URL=https://explorer.example bash scripts/verify-launchpad.sh <chainId>
-#   DRY_RUN=1 bash scripts/verify-launchpad.sh 91342          # prints the commands, submits nothing
+#   DRY_RUN=1 bash scripts/verify-launchpad.sh 84532          # prints the commands, submits nothing
 #
 # Reads contracts/deployments/launchpad/<chainId>.json and covers the contracts created inside other contracts too
-# (LaunchValidation by the factory, BALLAST by the token deployer) and the linked LaunchOperations library. The
+# (LaunchValidation by the factory, the genesis token by the token deployer) and the linked LaunchOperations library. The
 # constructor arguments come from the chain: the creation bytecode the explorer recorded (or, for a contract created
 # by a transaction of its own, that transaction's input) minus the locally compiled creation code. The local code is
 # compared with the recorded one first, so a checkout that is not the deployed commit is reported instead of submitted.
@@ -13,10 +13,10 @@
 # Idempotent: contracts the explorer already shows as verified are skipped. A failure does not stop the others; the
 # summary at the end lists each contract and the exit code is 1 if any failed. Nothing here needs a key.
 #
-# Env: EXPLORER_URL (or GIWA_EXPLORER_URL; default only for 91342: https://sepolia-explorer.giwa.io);
-#   RPC_URL (needed only when the explorer has no creation bytecode; default only for 91342);
-#   INCLUDE_V4=1 also verifies poolManager / stateView / quoter (only where we deployed our own Uniswap v4, i.e. test
-#   networks; on mainnet they are the official deployment); DRY_RUN=1;
+# Env: EXPLORER_URL (the chain's Blockscout; defaults for Base 8453 and Base Sepolia 84532);
+#   RPC_URL (needed only when the explorer has no creation bytecode; same defaults);
+#   INCLUDE_V4=1 also verifies poolManager / stateView / quoter (only on a chain where we deployed our own Uniswap v4;
+#   on Base and Base Sepolia they are the canonical deployment); DRY_RUN=1;
 #   FOUNDRY_OUT / FOUNDRY_CACHE_PATH (default: a temporary directory, so the checkout is not touched).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -26,17 +26,16 @@ CHAIN="$1"
 DEP="$ROOT/contracts/deployments/launchpad/$CHAIN.json"
 [[ -f "$DEP" ]] || die "no deployment file $DEP"
 command -v jq >/dev/null || die "jq is required"
-if [[ "$CHAIN" == "91342" ]]; then
-  EXPLORER_URL="${EXPLORER_URL:-${GIWA_EXPLORER_URL:-https://sepolia-explorer.giwa.io}}"
-  RPC_URL="${RPC_URL:-https://sepolia-rpc.giwa.io}"
-fi
-EXPLORER_URL="${EXPLORER_URL:-${GIWA_EXPLORER_URL:-}}"
-[[ -n "$EXPLORER_URL" ]] || die "set EXPLORER_URL (the Blockscout explorer of chain $CHAIN)"
+case "$CHAIN" in
+  8453) EXPLORER_URL="${EXPLORER_URL:-https://base.blockscout.com}"; RPC_URL="${RPC_URL:-https://mainnet.base.org}" ;;
+  84532) EXPLORER_URL="${EXPLORER_URL:-https://base-sepolia.blockscout.com}"; RPC_URL="${RPC_URL:-https://sepolia.base.org}" ;;
+esac
+[[ -n "${EXPLORER_URL:-}" ]] || die "set EXPLORER_URL (the Blockscout explorer of chain $CHAIN)"
 EXPLORER_URL="${EXPLORER_URL%/}"
 [[ "$(jq -r .chainId "$DEP")" == "$CHAIN" ]] || die "$DEP is not for chain $CHAIN"
 TMP_BASE="${TMPDIR:-/tmp}"
-export FOUNDRY_OUT="${FOUNDRY_OUT:-${TMP_BASE%/}/ballast-verify/out}"
-export FOUNDRY_CACHE_PATH="${FOUNDRY_CACHE_PATH:-${TMP_BASE%/}/ballast-verify/cache}"
+export FOUNDRY_OUT="${FOUNDRY_OUT:-${TMP_BASE%/}/rdctd-verify/out}"
+export FOUNDRY_CACHE_PATH="${FOUNDRY_CACHE_PATH:-${TMP_BASE%/}/rdctd-verify/cache}"
 
 # JSON key -> source:Contract. The deploy script writes every one of these keys.
 TARGETS="operationsLib src/launchpad/LaunchOperations.sol:LaunchOperations
@@ -51,8 +50,8 @@ launchValidation src/launchpad/LaunchValidation.sol:LaunchValidation
 announcements src/launchpad/AnnouncementRegistry.sol:AnnouncementRegistry
 swapRouter src/launchpad/periphery/SwapRouter.sol:SwapRouter
 launchBuyAdapter src/launchpad/periphery/LaunchBuyAdapter.sol:LaunchBuyAdapter
-dojangGate src/launchpad/DojangGate.sol:DojangGate
-ballast src/launchpad/LaunchToken.sol:LaunchToken"
+shieldRouter src/launchpad/periphery/ShieldRouter.sol:ShieldRouter
+genesis src/launchpad/LaunchToken.sol:LaunchToken"
 if [[ "${INCLUDE_V4:-0}" == "1" ]]; then
   TARGETS+="
 poolManager lib/v4-periphery/lib/v4-core/src/PoolManager.sol:PoolManager

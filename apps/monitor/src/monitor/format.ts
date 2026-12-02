@@ -1,6 +1,6 @@
 // Event -> alert text, and the snapshot of owner-level settings the alerts compare against (old -> new where the
 // event itself carries only the new value). Pure: token names and senders are resolved before formatting.
-import { fmtEth, fmtToken, LAUNCH_SUPPLY, openingMarketCap, type TaxPolicy } from '@ballast/sdk'
+import { fmtEth, fmtToken, LAUNCH_SUPPLY, openingMarketCap, type TaxPolicy } from '@rdctd/sdk'
 import { getAddress, isAddressEqual, zeroAddress, type Address, type Hex } from 'viem'
 import type { ChainEvent, TxGroup } from './events.ts'
 

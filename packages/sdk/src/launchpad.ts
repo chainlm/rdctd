@@ -1,11 +1,9 @@
 // Launchpad helpers: network resolution, launch pool keys and prices, token address mining, opening market cap and
 // LaunchParams. Fee math lives in fees.ts; constants in constants.ts.
-import { giwaSepolia, giwaSepoliaPreconf } from 'viem/chains'
-import { chainConfig } from 'viem/op-stack'
+import { base, basePreconf, baseSepolia, baseSepoliaPreconf } from 'viem/chains'
 import {
   bytesToHex,
   concatHex,
-  defineChain,
   encodeAbiParameters,
   getAddress,
   getCreate2Address,
@@ -32,20 +30,18 @@ import { launchTokenDeployerAbi } from './generated/abis.ts'
 import { poolIdOf, type PoolKey } from './pool.ts'
 import type { FeeSlotInput, GenesisParams, LaunchParams, TaxConfiguration, TaxPolicy } from './types.ts'
 
-/** GIWA Sepolia; the Flashblocks RPC confirms transactions in ~200 ms. */
-export { giwaSepolia, giwaSepoliaPreconf }
+/** Base and Base Sepolia; the `*Preconf` variants read and confirm through the Flashblocks RPC (~200 ms). */
+export { base, basePreconf, baseSepolia, baseSepoliaPreconf }
 
-/** Networks the launchpad runs on. `giwa` is GIWA mainnet, which has not launched: its chain id, RPC and explorer
- *  are not published yet, so whoever runs an app or service against it supplies them (docs/MAINNET.md). */
-export type LaunchpadNetwork = 'giwa-sepolia' | 'giwa'
+/** Networks the launchpad runs on. */
+export type LaunchpadNetwork = 'base-sepolia' | 'base'
 
 export interface LaunchpadNetworkEnv {
-  /** `giwa-sepolia` (default) or `giwa`. */
+  /** `base-sepolia` (default) or `base`. Mainnet is never the default: it is named or it is not used. */
   network?: string
-  /** GIWA mainnet only: its chain id, RPC and explorer; the Flashblocks RPC is optional. */
-  chainId?: string | number
+  /** The caller's own RPC endpoint (the chain's public one otherwise). */
   rpcUrl?: string
-  explorerUrl?: string
+  /** The caller's own Flashblocks endpoint (the chain's public one otherwise). */
   preconfRpcUrl?: string
 }
 
@@ -53,41 +49,28 @@ export interface ResolvedLaunchpadNetwork {
   network: LaunchpadNetwork
   isTestnet: boolean
   chain: Chain
-  /** The same chain through its Flashblocks RPC, when it has one (else `chain`). */
+  /** The same chain through its Flashblocks RPC. */
   preconfChain: Chain
 }
 
-/** The chain an app or service runs against. With nothing set this is GIWA Sepolia, exactly as before. Mainnet is
- *  opt-in and never guessed: every value must be given, and a testnet or local chain id is refused. */
+const withRpc = (chain: Chain, url: string | undefined, what: string): Chain => {
+  const u = url?.trim()
+  if (!u) return chain
+  if (!/^https?:\/\//.test(u)) throw new Error(`${what} is not an http(s) URL`)
+  return { ...chain, rpcUrls: { ...chain.rpcUrls, default: { http: [u] } } }
+}
+
+/** The chain an app or service runs against: Base Sepolia unless `network` says `base`. */
 export function resolveLaunchpadNetwork(env: LaunchpadNetworkEnv = {}): ResolvedLaunchpadNetwork {
-  const network = env.network || 'giwa-sepolia'
-  if (network === 'giwa-sepolia') {
-    return { network, isTestnet: true, chain: giwaSepolia, preconfChain: giwaSepoliaPreconf }
+  const network = env.network || 'base-sepolia'
+  if (network !== 'base-sepolia' && network !== 'base') throw new Error(`unknown network "${network}" (base-sepolia | base)`)
+  const isTestnet = network === 'base-sepolia'
+  return {
+    network,
+    isTestnet,
+    chain: withRpc(isTestnet ? baseSepolia : base, env.rpcUrl, 'RPC URL'),
+    preconfChain: withRpc(isTestnet ? baseSepoliaPreconf : basePreconf, env.preconfRpcUrl, 'Flashblocks RPC URL'),
   }
-  if (network !== 'giwa') throw new Error(`unknown network "${network}" (giwa-sepolia | giwa)`)
-  const id = Number(env.chainId)
-  if (!Number.isSafeInteger(id) || id <= 0) throw new Error('GIWA mainnet: chain id is required')
-  if (id === giwaSepolia.id || id === 31337) throw new Error(`GIWA mainnet: ${id} is a test chain id`)
-  if (!env.rpcUrl) throw new Error('GIWA mainnet: RPC URL is required')
-  if (!env.explorerUrl) throw new Error('GIWA mainnet: explorer URL is required')
-  const explorer = env.explorerUrl.replace(/\/$/, '')
-  const chain = defineChain({
-    ...chainConfig,
-    id,
-    name: 'GIWA',
-    nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
-    blockTime: 1_000,
-    rpcUrls: { default: { http: [env.rpcUrl] } },
-    blockExplorers: { default: { name: 'Explorer', url: explorer, apiUrl: `${explorer}/api` } },
-    contracts: {
-      ...chainConfig.contracts,
-      multicall3: { address: '0xcA11bde05977b3631167028862bE2a173976CA11' },
-    },
-  }) as Chain
-  const preconfChain = env.preconfRpcUrl
-    ? ({ ...chain, experimental_preconfirmationTime: 200, rpcUrls: { default: { http: [env.preconfRpcUrl] } } } as Chain)
-    : chain
-  return { network, isTestnet: false, chain, preconfChain }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -139,7 +122,7 @@ export function launchPoolPriceInQuote(sqrtPriceX96: bigint, quoteIs0: boolean, 
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Token address: salt scoping, CREATE2 prediction and the 0xcccc suffix miner
+// Token address: salt scoping, CREATE2 prediction and the 0xdc7d suffix miner
 // ---------------------------------------------------------------------------------------------------------------
 
 /** `keccak256(abi.encode(msg.sender, creatorSalt))`: the factory scopes every salt to the transaction sender (not
@@ -267,7 +250,7 @@ function createSaltMiner(o: MineSaltOptions) {
   }
 }
 
-/** Mine a `creatorSalt` whose token address ends in the suffix (0xcccc) for the sending wallet `o.creator`.
+/** Mine a `creatorSalt` whose token address ends in the suffix (0xdc7d) for the sending wallet `o.creator`.
  *  Synchronous; ~65k attempts on average.
  *  Returns undefined if `maxIterations` runs out. */
 export function mineCreatorSalt(o: MineSaltOptions): MinedSalt | undefined {

@@ -1,7 +1,7 @@
 // The on-chain side: getLogs over block ranges from a persisted cursor, one alert per transaction with admin
 // events. The cursor moves past a transaction only once its alert is delivered (or deliberately dropped), and is
 // saved each time, so a restart neither misses nor repeats one.
-import type { LaunchpadDeployment } from '@ballast/sdk'
+import type { LaunchpadDeployment } from '@rdctd/sdk'
 import { getAddress } from 'viem'
 import { hourlyCap, type Logger, type Sink } from './alerts.ts'
 import type { ChainReader } from './chain.ts'

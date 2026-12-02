@@ -1,4 +1,4 @@
-# @ballast/keeper
+# @rdctd/keeper
 
 The price updater. It keeps the opening tick of every registered quote near one target opening market cap in USD as
 prices move, with a dedicated key that the owner registers as `priceUpdater`. That key signs exactly two kinds of
@@ -122,7 +122,7 @@ there is none), printed as JSON (each quote's price, source, decision, and the c
 owes the day's run, so the plan shows what the daily re-centre would write now (`"daily": true`).
 
 ```sh
-INDEXER_URL=https://api.ballast.exchange pnpm --filter @ballast/keeper plan
+INDEXER_URL=https://api.ballast.exchange pnpm --filter @rdctd/keeper plan
 ```
 
 ## Turning it on
@@ -136,7 +136,7 @@ INDEXER_URL=https://api.ballast.exchange pnpm --filter @ballast/keeper plan
 ## Development
 
 ```sh
-pnpm --filter @ballast/keeper typecheck
-pnpm --filter @ballast/keeper test     # the fork test runs only when anvil answers:
+pnpm --filter @rdctd/keeper typecheck
+pnpm --filter @rdctd/keeper test     # the fork test runs only when anvil answers:
 anvil --fork-url https://sepolia-rpc.giwa.io --chain-id 91342 --port 8591   # FORK_RPC_URL overrides
 ```

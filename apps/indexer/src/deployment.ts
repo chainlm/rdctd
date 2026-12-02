@@ -1,5 +1,5 @@
 import { zeroAddress, type Address } from 'viem'
-import { getLaunchpadDeployment } from '@ballast/sdk'
+import { getLaunchpadDeployment } from '@rdctd/sdk'
 
 /** The deployment keys the indexer uses (contracts/deployments/launchpad/<chainId>.json). Optional ones may be
  *  missing; a missing address reads as 0x0. */

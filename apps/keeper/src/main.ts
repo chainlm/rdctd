@@ -2,7 +2,7 @@
 // served on 127.0.0.1 for the container healthcheck only. Off by default: KEEPER_DRY_RUN defaults to 1 (decide,
 // simulate and log, never send), and without KEEPER_PRIVATE_KEY the process stays up doing nothing.
 import { createServer, type Server } from 'node:http'
-import { getLaunchpadDeployment } from '@ballast/sdk'
+import { getLaunchpadDeployment } from '@rdctd/sdk'
 import { createPublicClient, http } from 'viem'
 import { webhookAlert } from './alert.ts'
 import { createKeeperChain } from './chain.ts'

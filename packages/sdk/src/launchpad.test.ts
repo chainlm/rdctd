@@ -3,8 +3,10 @@ import { test } from 'node:test'
 import { existsSync, readFileSync } from 'node:fs'
 import { encodeAbiParameters, encodeFunctionData, keccak256, zeroAddress, type Address, type Hex } from 'viem'
 import {
-  giwaSepolia,
-  giwaSepoliaPreconf,
+  base,
+  basePreconf,
+  baseSepolia,
+  baseSepoliaPreconf,
   resolveLaunchpadNetwork,
   buildLaunchParams,
   launchTokenGenesis,
@@ -38,44 +40,37 @@ import { launchFactoryAbi } from './generated/abis.ts'
 import { getLaunchpadDeployment, launchpadDeploymentMissingKeys } from './deployments.ts'
 import type { TaxConfiguration } from './types.ts'
 
-// ---- network resolution (unchanged behaviour) ----
+// ---- network resolution ----
 
-test('the network defaults to GIWA Sepolia', () => {
-  for (const env of [undefined, {}, { network: '' }, { network: 'giwa-sepolia', chainId: 5 }]) {
+test('the network defaults to Base Sepolia', () => {
+  for (const env of [undefined, {}, { network: '' }, { network: 'base-sepolia' }]) {
     const r = resolveLaunchpadNetwork(env)
-    assert.equal(r.network, 'giwa-sepolia')
+    assert.equal(r.network, 'base-sepolia')
     assert.equal(r.isTestnet, true)
-    assert.equal(r.chain, giwaSepolia)
-    assert.equal(r.preconfChain, giwaSepoliaPreconf)
+    assert.equal(r.chain, baseSepolia)
+    assert.equal(r.preconfChain, baseSepoliaPreconf)
   }
 })
 
-test('mainnet takes every value from the caller', () => {
-  const r = resolveLaunchpadNetwork({
-    network: 'giwa',
-    chainId: '424242',
-    rpcUrl: 'https://rpc.example',
-    explorerUrl: 'https://explorer.example/',
-    preconfRpcUrl: 'https://flash.example',
-  })
+test('mainnet is named, never guessed', () => {
+  const r = resolveLaunchpadNetwork({ network: 'base' })
   assert.equal(r.isTestnet, false)
-  assert.equal(r.chain.id, 424242)
-  assert.equal(r.chain.rpcUrls.default.http[0], 'https://rpc.example')
-  assert.equal(r.chain.blockExplorers?.default.url, 'https://explorer.example')
-  assert.equal(r.preconfChain.id, 424242)
-  assert.equal(r.preconfChain.rpcUrls.default.http[0], 'https://flash.example')
-  const plain = resolveLaunchpadNetwork({ network: 'giwa', chainId: 424242, rpcUrl: 'https://rpc.example', explorerUrl: 'https://e.example' })
-  assert.equal(plain.preconfChain, plain.chain)
+  assert.equal(r.chain, base)
+  assert.equal(r.chain.id, 8453)
+  assert.equal(r.preconfChain, basePreconf)
+  assert.throws(() => resolveLaunchpadNetwork({ network: 'mainnet' }), /unknown network/)
+  assert.throws(() => resolveLaunchpadNetwork({ network: 'giwa' }), /unknown network/)
 })
 
-test('mainnet is never guessed', () => {
-  const ok = { network: 'giwa', chainId: '424242', rpcUrl: 'https://rpc.example', explorerUrl: 'https://e.example' }
-  assert.throws(() => resolveLaunchpadNetwork({ ...ok, chainId: undefined }), /chain id/)
-  assert.throws(() => resolveLaunchpadNetwork({ ...ok, chainId: String(giwaSepolia.id) }), /test chain/)
-  assert.throws(() => resolveLaunchpadNetwork({ ...ok, chainId: '31337' }), /test chain/)
-  assert.throws(() => resolveLaunchpadNetwork({ ...ok, rpcUrl: '' }), /RPC/)
-  assert.throws(() => resolveLaunchpadNetwork({ ...ok, explorerUrl: undefined }), /explorer/)
-  assert.throws(() => resolveLaunchpadNetwork({ network: 'mainnet' }), /unknown network/)
+test('the caller\'s own RPC endpoints replace the public ones', () => {
+  const r = resolveLaunchpadNetwork({ network: 'base', rpcUrl: ' https://rpc.example ', preconfRpcUrl: 'https://flash.example' })
+  assert.equal(r.chain.id, 8453)
+  assert.equal(r.chain.rpcUrls.default.http[0], 'https://rpc.example')
+  assert.equal(r.preconfChain.rpcUrls.default.http[0], 'https://flash.example')
+  assert.equal(base.rpcUrls.default.http[0], 'https://mainnet.base.org') // the shared definition is left alone
+  assert.equal(resolveLaunchpadNetwork({ rpcUrl: '  ' }).chain, baseSepolia)
+  assert.throws(() => resolveLaunchpadNetwork({ rpcUrl: 'ws://x' }), /RPC URL/)
+  assert.throws(() => resolveLaunchpadNetwork({ preconfRpcUrl: 'nope' }), /Flashblocks/)
 })
 
 // ---- token address prediction and salt mining ----
@@ -126,13 +121,13 @@ test('the init code hash matches the deployer for the compiled LaunchToken', (t)
   assert.equal(launchTokenInitCodeHash(creationCode, genesis), INIT_CODE_HASH)
 })
 
-test('the miner finds the 0xcccc address the deployer predicts', () => {
+test('the miner finds the 0xdc7d address the deployer predicts', () => {
   const mined = mineCreatorSalt({ creator: SENDER, deployer: DEPLOYER, initCodeHash: INIT_CODE_HASH, startSalt: ZERO_SALT })
   assert.ok(mined)
-  assert.equal(mined.creatorSalt, '0x0000000000000000000000000000000000000000000000000000000000005f84')
-  assert.equal(mined.iterations, 0x5f84 + 1)
-  assert.equal(mined.scopedSalt, '0xf0a3dbe5e091ff062c7d710bf24a9c2fdb34850c50bfff4b4d508561ef59c7ac')
-  assert.equal(mined.token, '0xEEc1D6839f03a42dBcb7e1666e744f053F00CCCc') // = deployer.predictTokenAddress on anvil
+  assert.equal(mined.creatorSalt, '0x00000000000000000000000000000000000000000000000000000000000000d3')
+  assert.equal(mined.iterations, 0xd3 + 1)
+  assert.equal(mined.scopedSalt, '0xedb5bd4dfc5010928ec4de52bf2fea00ef6293027a5aa948ef79cc2136528508')
+  assert.equal(mined.token, '0x3935ad6B15d2625C6a8649821E28fC0694f2DC7D') // = deployer.predictTokenAddress on anvil
   assert.equal(Number(BigInt(mined.token) & 0xffffn), TOKEN_ADDRESS_SUFFIX)
   assert.deepEqual(predictLaunchToken({ deployer: DEPLOYER, sender: SENDER, creatorSalt: mined.creatorSalt, initCodeHash: INIT_CODE_HASH }), {
     scopedSalt: mined.scopedSalt,
@@ -152,11 +147,11 @@ test('the miner respects maxIterations and the async miner yields in batches', a
     deployer: DEPLOYER,
     initCodeHash: INIT_CODE_HASH,
     startSalt: ZERO_SALT,
-    batch: 8_192,
+    batch: 64,
     onProgress: (n) => progress.push(n),
   })
-  assert.equal(found?.creatorSalt, '0x0000000000000000000000000000000000000000000000000000000000005f84')
-  assert.deepEqual(progress, [8_192, 16_384])
+  assert.equal(found?.creatorSalt, '0x00000000000000000000000000000000000000000000000000000000000000d3')
+  assert.deepEqual(progress, [64, 128, 192])
   const ac = new AbortController()
   ac.abort()
   await assert.rejects(mineCreatorSaltAsync({ creator: SENDER, deployer: DEPLOYER, initCodeHash: INIT_CODE_HASH, signal: ac.signal }))
@@ -279,7 +274,7 @@ test('opening market cap at tick -198600 with ETH at 3,000 USD, and back', () =>
 // ---- pools ----
 
 test('pool id is keccak256(abi.encode(PoolKey)) with fee 0 and hooks = LaunchHook', () => {
-  const token: Address = '0xEEc1D6839f03a42dBcb7e1666e744f053F00CCCc'
+  const token: Address = '0x3935ad6B15d2625C6a8649821E28fC0694f2DC7D'
   const flat = (c0: Address, c1: Address) =>
     keccak256(
       encodeAbiParameters(
@@ -322,14 +317,18 @@ test('buildLaunchParams fills defaults and encodes for createLaunch', () => {
 
 // ---- deployments ----
 
-test('deployments: only the v2 shape is returned', () => {
+test('deployments: only a complete file is returned', () => {
   assert.equal(getLaunchpadDeployment(1), undefined)
-  assert.ok(launchpadDeploymentMissingKeys({ factory: '0x9E08fEC7891fA2F187DB8D74c1390cF86700F736', chainId: 91342 }).includes('tokenDeployer'))
+  assert.ok(launchpadDeploymentMissingKeys({ factory: '0x9E08fEC7891fA2F187DB8D74c1390cF86700F736', chainId: 8453 }).includes('tokenDeployer'))
   const a = (n: number) => `0x${n.toString(16).padStart(40, '0')}`
-  const full: Record<string, unknown> = { attesters: [], ballastPoolId: `0x${'11'.repeat(32)}`, startBlock: 1, chainId: 7 }
-  for (const [i, k] of ['factory', 'hook', 'escrow', 'tokenDeployer', 'dividendImpl', 'dividendDeployer', 'claimHelper', 'operationsLib', 'announcements', 'swapRouter', 'launchBuyAdapter', 'dojangGate', 'dojang', 'poolManager', 'stateView', 'quoter', 'weth', 'ballast', 'admin', 'treasury', 'deployer'].entries())
+  const full: Record<string, unknown> = { genesisPoolId: `0x${'11'.repeat(32)}`, startBlock: 1, chainId: 7 }
+  for (const [i, k] of ['factory', 'hook', 'escrow', 'tokenDeployer', 'dividendImpl', 'dividendDeployer', 'claimHelper', 'operationsLib', 'announcements', 'swapRouter', 'launchBuyAdapter', 'shieldRouter', 'incoWrapperFactory', 'incoCommonVault', 'sanctionsOracle', 'poolManager', 'stateView', 'quoter', 'weth', 'usdc', 'genesis', 'admin', 'treasury', 'priceUpdater', 'deployer'].entries())
     full[k] = a(i + 1)
   assert.deepEqual(launchpadDeploymentMissingKeys(full), [])
+  // a zero address is a value (no USDC, no price updater, no shield on a local chain); a missing key is not
+  assert.deepEqual(launchpadDeploymentMissingKeys({ ...full, usdc: a(0) }), [])
+  const { shieldRouter: _, ...withoutShield } = full
+  assert.deepEqual(launchpadDeploymentMissingKeys(withoutShield), ['shieldRouter'])
 })
 
 test('ethUsdPriceRpcUrl: the caller override when it is an http(s) URL, else the public default', async () => {

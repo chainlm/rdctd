@@ -20,22 +20,27 @@ export interface LaunchpadDeployment {
   announcements: Address
   swapRouter: Address
   launchBuyAdapter: Address
-  dojangGate: Address
-  dojang: Address
-  /** Dojang attester ids (bytes32 hex). */
-  attesters: string[]
+  /** Buys into, and wraps into, the confidential token. Zero on a local chain without a wrapper factory. */
+  shieldRouter: Address
+  /** The confidential-token wrapper factory (one wrapper per ERC-20). Zero when there is none. */
+  incoWrapperFactory: Address
+  /** Holds the underlying of every wrapped token; excluded from dividends on every launch. Zero when there is none. */
+  incoCommonVault: Address
+  /** `isSanctioned(address)` oracle the shield router asks. Zero: the check is off. */
+  sanctionsOracle: Address
   poolManager: Address
   stateView: Address
   quoter: Address
   weth: Address
-  /** The BALLAST platform token and its pool. */
-  ballast: Address
-  ballastPoolId: Hex
+  /** The second quote asset. Zero on a deployment without one. */
+  usdc: Address
+  /** The first launch, made by the deploy script, and its pool. */
+  genesis: Address
+  genesisPoolId: Hex
   admin: Address
   treasury: Address
-  /** The keeper's wallet the deploy set as priceUpdater (zero on a deployment without one). Not checked: older
-   *  deployment files may lack it. */
-  priceUpdater?: Address
+  /** The keeper's wallet the deploy set as priceUpdater (zero on a deployment without one). */
+  priceUpdater: Address
   deployer: Address
   startBlock: number
   chainId: number
@@ -43,17 +48,17 @@ export interface LaunchpadDeployment {
 
 const ADDRESS_KEYS = [
   'factory', 'hook', 'escrow', 'tokenDeployer', 'dividendImpl', 'dividendDeployer', 'claimHelper', 'operationsLib',
-  'announcements', 'swapRouter', 'launchBuyAdapter', 'dojangGate', 'dojang', 'poolManager', 'stateView', 'quoter',
-  'weth', 'ballast', 'admin', 'treasury', 'deployer',
+  'announcements', 'swapRouter', 'launchBuyAdapter', 'shieldRouter', 'incoWrapperFactory', 'incoCommonVault',
+  'sanctionsOracle', 'poolManager', 'stateView', 'quoter', 'weth', 'usdc', 'genesis', 'admin', 'treasury',
+  'priceUpdater', 'deployer',
 ] as const satisfies readonly (keyof LaunchpadDeployment)[]
 
 const isHex = (v: unknown, bytes: number) => typeof v === 'string' && new RegExp(`^0x[0-9a-fA-F]{${bytes * 2}}$`).test(v)
 
-/** Missing keys of a raw deployment JSON (empty when it has the v2 shape). */
+/** Keys a raw deployment JSON lacks or holds in the wrong shape (empty when it is complete). */
 export function launchpadDeploymentMissingKeys(raw: Record<string, unknown>): string[] {
   const missing: string[] = ADDRESS_KEYS.filter((k) => !isHex(raw[k], 20))
-  if (!isHex(raw.ballastPoolId, 32)) missing.push('ballastPoolId')
-  if (!Array.isArray(raw.attesters)) missing.push('attesters')
+  if (!isHex(raw.genesisPoolId, 32)) missing.push('genesisPoolId')
   if (!Number.isSafeInteger(Number(raw.startBlock))) missing.push('startBlock')
   if (!Number.isSafeInteger(Number(raw.chainId))) missing.push('chainId')
   return missing
@@ -61,8 +66,8 @@ export function launchpadDeploymentMissingKeys(raw: Record<string, unknown>): st
 
 const warned = new Set<number>()
 
-/** The deployment on `chainId`, or undefined when there is none or its JSON predates the v2 launchpad (then a
- *  one-time console warning names the missing keys). */
+/** The deployment on `chainId`, or undefined when there is none or its JSON is incomplete (then a one-time console
+ *  warning names the missing keys). */
 export function getLaunchpadDeployment(chainId: number): LaunchpadDeployment | undefined {
   const raw = launchpadDeploymentsJson[String(chainId)]
   if (!raw) return undefined
@@ -70,13 +75,12 @@ export function getLaunchpadDeployment(chainId: number): LaunchpadDeployment | u
   if (missing.length) {
     if (!warned.has(chainId)) {
       warned.add(chainId)
-      console.warn(`launchpad deployment ${chainId} is not a v2 deployment (missing: ${missing.join(', ')})`)
+      console.warn(`launchpad deployment ${chainId} is incomplete (missing: ${missing.join(', ')})`)
     }
     return undefined
   }
   return {
     ...(raw as unknown as LaunchpadDeployment),
-    attesters: (raw.attesters as unknown[]).map(String),
     startBlock: Number(raw.startBlock),
     chainId: Number(raw.chainId),
   }

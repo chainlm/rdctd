@@ -1,5 +1,5 @@
 // D-H2: on-chain strings with a NUL byte (or other bytes Postgres rejects) must never reach a text column raw.
-// Run: pnpm --filter @ballast/indexer test
+// Run: pnpm --filter @rdctd/indexer test
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { realpathSync } from 'node:fs'

@@ -1,7 +1,7 @@
 // ETH/USD from two independent sources: Chainlink's ETH/USD aggregator on Ethereum mainnet (through the first of
 // L1_RPC_URLS that answers with a fresh, positive round) and Coinbase's public spot price. The keeper only acts on
 // the mean when both are present and agree within 2%; anything else is a skipped cycle, never a guess.
-import { aggregatorAbi, ETH_USD_PRICE_FEED } from '@ballast/sdk'
+import { aggregatorAbi, ETH_USD_PRICE_FEED } from '@rdctd/sdk'
 import { createPublicClient, http } from 'viem'
 import { mainnet } from 'viem/chains'
 import { errText, hostOf } from './log.ts'

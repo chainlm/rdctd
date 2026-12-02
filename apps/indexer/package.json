@@ -1,5 +1,5 @@
 {
-  "name": "@ballast/indexer",
+  "name": "@rdctd/indexer",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,7 +11,7 @@
     "test": "node --test --experimental-strip-types test/*.test.ts"
   },
   "dependencies": {
-    "@ballast/sdk": "workspace:*",
+    "@rdctd/sdk": "workspace:*",
     "hono": "4.13.9",
     "pg": "8.23.0",
     "ponder": "0.17.12",

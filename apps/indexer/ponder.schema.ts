@@ -410,7 +410,7 @@ export const trader = onchainTable(
 )
 
 /**
- * Builder attribution (ERC-8021 calldata suffix, @ballast/sdk builders.ts): one row per protocol fee the hook
+ * Builder attribution (ERC-8021 calldata suffix, @rdctd/sdk builders.ts): one row per protocol fee the hook
  * credited in a transaction whose outer calldata carries builder codes, and one per native launch fee paid in such a
  * transaction. The codes are stored as sent (comma-joined, up to 4); which one counts, whether it was registered and
  * approved, and what is excluded are decided by the builders service (apps/xbot/src/builders), never here.

@@ -2,7 +2,7 @@
 // band between runs, and the ride-along of off-centre quotes whenever a transaction goes out anyway.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { startTickForMarketCap } from '@ballast/sdk'
+import { startTickForMarketCap } from '@rdctd/sdk'
 import type { Address } from 'viem'
 import { FeeTooHigh } from '../src/chain.ts'
 import { loadConfig, type Policy } from '../src/config.ts'

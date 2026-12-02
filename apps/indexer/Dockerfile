@@ -13,7 +13,7 @@ COPY packages/sdk/package.json packages/sdk/
 COPY apps/indexer/package.json apps/indexer/
 COPY apps/web/package.json apps/web/
 COPY contracts/package.json contracts/
-RUN pnpm install --frozen-lockfile --filter "@ballast/indexer..."
+RUN pnpm install --frozen-lockfile --filter "@rdctd/indexer..."
 COPY packages/sdk packages/sdk
 COPY apps/indexer apps/indexer
 COPY scripts/indexer-entry.mjs apps/indexer/entry.mjs

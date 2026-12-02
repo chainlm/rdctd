@@ -1,7 +1,7 @@
 // The loop with fakes: an in-memory chain, a settable price and clock, recorded alerts.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { openingMarketCap, startTickForMarketCap } from '@ballast/sdk'
+import { openingMarketCap, startTickForMarketCap } from '@rdctd/sdk'
 import { FeeTooHigh } from '../src/chain.ts'
 import { createKeeper, STALE_BACKOFF_MS, type KeeperSettings } from '../src/keeper.ts'
 import { silent } from '../src/log.ts'

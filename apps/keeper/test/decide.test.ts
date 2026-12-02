@@ -7,7 +7,7 @@ import {
   openingMarketCap,
   startTickForMarketCap,
   TICK_SPACING,
-} from '@ballast/sdk'
+} from '@rdctd/sdk'
 import { decide, type DecideInput } from '../src/decide.ts'
 import { DEFAULT_POLICY, deployOpeningTick, POLICY } from './helpers.ts'
 

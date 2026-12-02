@@ -1,7 +1,4 @@
-# Checks for everything that runs on the server (SDK, indexer, web, bot, keeper). Contracts have their own workflow
-# (contracts.yml). `images` runs beside this workflow on the same push (same paths) and releases only once this one
-# has passed for that commit, so it only covers what the images need: the web app is not built here, the image build
-# is its build.
+# Checks for the SDK and the services (indexer, keeper, monitor). Contracts have their own workflow (contracts.yml).
 name: ci
 
 on:
@@ -19,9 +16,7 @@ on:
       - '.dockerignore'
       - 'scripts/indexer-entry.mjs'
       - 'scripts/indexing-id.sh'
-      - 'deploy/coolify/rollout.sh'
       - '.github/workflows/ci.yml'
-      - '.github/workflows/images.yml'
   pull_request:
     paths:
       - 'apps/**'
@@ -35,9 +30,7 @@ on:
       - '.dockerignore'
       - 'scripts/indexer-entry.mjs'
       - 'scripts/indexing-id.sh'
-      - 'deploy/coolify/rollout.sh'
       - '.github/workflows/ci.yml'
-      - '.github/workflows/images.yml'
 
 # a newer push to the same branch supersedes the running checks
 concurrency:
@@ -56,19 +49,16 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: SDK tests
-        run: pnpm --filter @ballast/sdk test
-      - name: Bot tests
-        run: pnpm --filter @ballast/xbot test
+        run: pnpm --filter @rdctd/sdk test
       - name: Keeper tests
-        run: pnpm --filter @ballast/keeper test
+        run: pnpm --filter @rdctd/keeper test
       - name: Indexer tests
-        run: pnpm --filter @ballast/indexer test
-      - name: Site tests
-        run: pnpm --filter @ballast/web test
+        run: pnpm --filter @rdctd/indexer test
       - name: Deploy scripts parse
         run: |
           node --check scripts/indexer-entry.mjs
-          bash -n deploy/coolify/rollout.sh
+          bash -n scripts/deploy-launchpad.sh
+          bash -n scripts/verify-launchpad.sh
           bash scripts/indexing-id.sh
       - name: Indexer codegen
         working-directory: apps/indexer

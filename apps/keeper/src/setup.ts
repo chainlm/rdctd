@@ -1,5 +1,5 @@
 // Config -> keeper settings, shared by the service (main.ts) and the read-only plan (plan.ts).
-import { NATIVE_QUOTE } from '@ballast/sdk'
+import { NATIVE_QUOTE } from '@rdctd/sdk'
 import { zeroAddress, type Address } from 'viem'
 import type { Config, QuoteSelector } from './config.ts'
 import type { KeeperSettings } from './keeper.ts'

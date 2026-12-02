@@ -2,7 +2,7 @@
 // `batchSetQuoteStartTicks` (several, sorted by address), simulated first, sent with a fixed gas limit per quote and a
 // capped fee. The key signs nothing else: there is no generic send here. Without a key the chain is read-only
 // (src/plan.ts): it simulates as a given address and refuses to send.
-import { launchFactoryAbi } from '@ballast/sdk'
+import { launchFactoryAbi } from '@rdctd/sdk'
 import {
   BaseError,
   ContractFunctionRevertedError,

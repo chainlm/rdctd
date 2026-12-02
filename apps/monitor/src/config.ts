@@ -1,6 +1,6 @@
 // Environment -> typed config. Secrets are read here and never logged: `describeConfig` prints only whether each
 // one is set.
-import { resolveLaunchpadNetwork, type ResolvedLaunchpadNetwork } from '@ballast/sdk'
+import { resolveLaunchpadNetwork, type ResolvedLaunchpadNetwork } from '@rdctd/sdk'
 import { DEFAULT_RPC_URL, parseRpcUrls } from './rpc.ts'
 
 export { DEFAULT_RPC_URL, parseRpcUrls }
@@ -193,9 +193,7 @@ export function loadConfig(env: Env = process.env, required: 'bot' | 'auth' | 'r
   const rpcUrl = rpcUrls[0]!
   const network = resolveLaunchpadNetwork({
     network: env.LAUNCHPAD_NETWORK,
-    chainId: env.CHAIN_ID,
     rpcUrl,
-    explorerUrl: env.EXPLORER_URL,
   })
   const wei = (k: string, fallback: bigint): bigint => {
     const v = env[k]?.trim()

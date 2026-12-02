@@ -6,7 +6,7 @@ import {
   resolveLaunchpadNetwork,
   type LaunchpadDeployment,
   type ResolvedLaunchpadNetwork,
-} from '@ballast/sdk'
+} from '@rdctd/sdk'
 import { getAddress, isAddress, zeroAddress, type Address } from 'viem'
 import { parseRpcUrls } from '../rpc.ts'
 
@@ -125,9 +125,7 @@ export function loadMonitorConfig(env: Env = process.env): MonitorConfig {
   const rpcUrls = parseRpcUrls(env.MONITOR_RPC_URL?.trim() || env.RPC_URL, 'MONITOR_RPC_URL / RPC_URL')
   const network = resolveLaunchpadNetwork({
     network: env.LAUNCHPAD_NETWORK?.trim() || undefined,
-    chainId: env.CHAIN_ID?.trim() || undefined,
     rpcUrl: rpcUrls[0],
-    explorerUrl: env.EXPLORER_URL?.trim() || undefined,
   })
   const deployment = getLaunchpadDeployment(network.chain.id)
   if (!deployment) throw new Error(`no launchpad deployment for chain ${network.chain.id}`)
