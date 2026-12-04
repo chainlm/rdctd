@@ -29,7 +29,7 @@ contract LaunchBuyAdapter is LaunchBuyAdapterBase {
     constructor(address launchFactory, address hookAddress, address manager, address swapRouter)
         LaunchBuyAdapterBase(launchFactory, hookAddress, manager, swapRouter, swapRouter)
     {
-        if (address(SwapRouter(swapRouter).poolManager()) != manager) revert InvalidRouter();
+        if (address(SwapRouter(payable(swapRouter)).poolManager()) != manager) revert InvalidRouter();
     }
 
     function _validateRequest(ILaunchBuyAdapter.LaunchBuyRequest calldata request) internal view override {
@@ -53,7 +53,7 @@ contract LaunchBuyAdapter is LaunchBuyAdapterBase {
 
         // quote in, token out: zeroForOne when the quote sorts as currency0
         bool zeroForOne = Currency.unwrap(request.poolKey.currency0) == request.fundingToken;
-        SwapRouter(routerAddress).swapExactInputSingle{value: value}(
+        SwapRouter(payable(routerAddress)).swapExactInputSingle{value: value}(
             SwapRouter.ExactInputSingleParams({
                 poolKey: request.poolKey,
                 zeroForOne: zeroForOne,

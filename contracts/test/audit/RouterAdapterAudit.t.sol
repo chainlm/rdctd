@@ -84,7 +84,7 @@ contract RouterAdapterAuditTest is LaunchBase {
 
     function setUp() public override {
         super.setUp();
-        router = new SwapRouter(poolManager);
+        router = new SwapRouter(poolManager, address(hook), address(0));
         adapter = new LaunchBuyAdapter(address(factory), address(hook), address(poolManager), address(router));
         factory.setLaunchBuyAdapter(address(adapter));
         assertEq(hook.launchBuyAdapter(), address(adapter));

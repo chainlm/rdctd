@@ -38,8 +38,9 @@ contract BankrForkTest is Test {
     ShieldRouter internal shield;
     SwapRouter internal plain;
     PoolKey internal key;
-    address internal alice = makeAddr("alice");
-    address internal bob = makeAddr("bob");
+    // not the usual "alice" and "bob": those well-known test addresses hold code on Base mainnet (one forwards ETH)
+    address internal alice = makeAddr("rdctd fork buyer one");
+    address internal bob = makeAddr("rdctd fork buyer two");
     bool internal forked;
 
     function setUp() public {
@@ -49,7 +50,7 @@ contract BankrForkTest is Test {
         forked = true;
         // no sanctions list here: the screening is the router's own, tested with the unit tests
         shield = new ShieldRouter(IPoolManager(POOL_MANAGER), WRAPPER_FACTORY, address(0), WETH);
-        plain = new SwapRouter(IPoolManager(POOL_MANAGER));
+        plain = new SwapRouter(IPoolManager(POOL_MANAGER), address(0), WETH);
         (Currency c0, Currency c1) = COIN < WETH
             ? (Currency.wrap(COIN), Currency.wrap(WETH))
             : (Currency.wrap(WETH), Currency.wrap(COIN));
@@ -60,6 +61,7 @@ contract BankrForkTest is Test {
             tickSpacing: 200,
             hooks: IHooks(BANKR_HOOK)
         });
+        assertEq(alice.code.length + bob.code.length, 0, "plain accounts on this chain");
         vm.deal(alice, 1 ether);
         vm.deal(bob, 1 ether);
     }
@@ -123,10 +125,8 @@ contract BankrForkTest is Test {
         uint256 shielded = _shieldBuy(alice, 0.01 ether, 0.01 ether);
         vm.revertToState(snap);
 
-        vm.startPrank(bob);
-        IWETH9(WETH).deposit{value: 0.01 ether}();
-        IWETH9(WETH).approve(address(plain), 0.01 ether);
-        uint256 bought = plain.swapExactInputSingle(
+        vm.prank(bob);
+        uint256 bought = plain.swapExactInputSingle{value: 0.01 ether}(
             SwapRouter.ExactInputSingleParams({
                 poolKey: key,
                 zeroForOne: Currency.unwrap(key.currency0) == WETH,
@@ -137,7 +137,47 @@ contract BankrForkTest is Test {
                 hookData: ""
             })
         );
-        vm.stopPrank();
         assertEq(shielded, bought, "same price and same fee as an ordinary buy");
+    }
+
+    function _plainParams(bool buy, uint256 amountIn, address recipient)
+        internal
+        view
+        returns (SwapRouter.ExactInputSingleParams memory)
+    {
+        bool wethIs0 = Currency.unwrap(key.currency0) == WETH;
+        return SwapRouter.ExactInputSingleParams({
+            poolKey: key,
+            zeroForOne: buy ? wethIs0 : !wethIs0,
+            amountIn: amountIn,
+            amountOutMinimum: 1,
+            recipient: recipient,
+            deadline: block.timestamp + 60,
+            hookData: ""
+        });
+    }
+
+    /// @dev A public buy paid in ETH, then the whole balance sold back for ETH, through Bankr's hook.
+    function test_fork_bankr_buyWithEth_sellForEth() public {
+        if (!forked) return;
+        uint256 ethBefore = alice.balance;
+        vm.prank(alice);
+        uint256 bought = plain.swapExactInputSingle{value: 0.01 ether}(_plainParams(true, 0.01 ether, alice));
+        assertEq(IERC20(COIN).balanceOf(alice), bought, "a public balance");
+        assertEq(ethBefore - alice.balance, 0.01 ether, "exactly the budget spent");
+
+        vm.startPrank(alice);
+        IERC20(COIN).approve(address(plain), bought);
+        uint256 got = plain.sellForEth(_plainParams(false, bought, alice));
+        vm.stopPrank();
+        assertGt(got, 0);
+        assertEq(IERC20(COIN).balanceOf(alice), 0, "all sold");
+        assertEq(IERC20(WETH).balanceOf(alice), 0, "paid in ETH, not WETH");
+        assertEq(alice.balance, ethBefore - 0.01 ether + got, "the ETH arrived");
+        // a round trip loses the coin's fee both ways and the price impact, nothing more
+        assertGt(got, 0.009 ether, "under 10% lost on a round trip");
+        assertEq(address(plain).balance, 0);
+        assertEq(IERC20(WETH).balanceOf(address(plain)), 0);
+        assertEq(IERC20(COIN).balanceOf(address(plain)), 0);
     }
 }

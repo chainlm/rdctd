@@ -119,7 +119,8 @@ abstract contract LaunchDeployLib {
         d.announcements = new AnnouncementRegistry(address(d.factory));
         d.factory.setAnnouncementRegistry(address(d.announcements));
 
-        d.swapRouter = new SwapRouter(pm);
+        // tags our hook's hook data with the payer; WETH where the chain has the OP Stack predeploy
+        d.swapRouter = new SwapRouter(pm, address(d.hook), WETH.code.length != 0 ? WETH : address(0));
         d.launchBuyAdapter =
             new LaunchBuyAdapter(address(d.factory), address(d.hook), address(pm), address(d.swapRouter));
         d.factory.setLaunchBuyAdapter(address(d.launchBuyAdapter));

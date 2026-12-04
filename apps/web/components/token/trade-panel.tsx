@@ -4,8 +4,8 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { useQuery } from '@tanstack/react-query'
 import { useConnection, usePublicClient } from 'wagmi'
-import { erc20Abi, formatUnits, maxUint256, pad, parseUnits, zeroAddress, concatHex, type Address, type Hex } from 'viem'
-import { buyAndShieldCall, fmtToken, launchPoolKey, swapRouterAbi, v4QuoterAbi } from '@rdctd/sdk'
+import { erc20Abi, formatUnits, maxUint256, parseUnits, zeroAddress } from 'viem'
+import { buyAndShieldCall, buyCall, fmtToken, paysInEth, poolKeyOf, quoteCall, sellCall } from '@rdctd/sdk'
 import { Segmented } from '@/components/segmented'
 import { TxButton } from '@/components/tx-button'
 import type { TokenBase } from '@/lib/api'
@@ -22,10 +22,6 @@ const SLIPPAGES = [
 ] as const
 const MAX_UINT128 = 2n ** 128n - 1n
 
-/** hookData for the launch hook: word 0 is the payer (our routers write it themselves; the quoter passes it through
- *  as given), word 1 a 32-byte comment the hook emits with `Trade` (unused here: zero). */
-const hookDataFor = (account: Address | undefined): Hex => concatHex([pad(account ?? zeroAddress, { size: 32 }), pad('0x', { size: 32 })])
-
 function Line({ label, children, tone }: { label: string; children: React.ReactNode; tone?: 'warn' }) {
   return (
     <div className="chatcn-text-13 flex items-center justify-between gap-3 py-1">
@@ -36,7 +32,8 @@ function Line({ label, children, tone }: { label: string; children: React.ReactN
 }
 
 /**
- * Buy and sell in the launch's own pool. A buy either lands in the wallet like any token ("Public") or goes straight
+ * Buy and sell in the token's pool: our own launch pool, or Bankr's (told apart by the deployment's hook, @rdctd/sdk
+ * trade.ts). A WETH quote is paid and received as ETH: the routers wrap and unwrap it. A buy either lands in the wallet like any token ("Public") or goes straight
  * into the buyer's encrypted balance ("Private": one transaction through the shield router, the wallet never shows
  * the tokens). Sells are of the public balance; a private balance is made public first. Exact input only. Quotes
  * come from the V4Quoter, which runs the hook, so the tax and any opening surcharge are already in the figure.
@@ -55,17 +52,18 @@ export function TradePanel({ row, quote }: { row: TokenBase; quote: QuoteInfo })
   const toPrivate = isBuy && dest === 'private' && SHIELD_READY
 
   const token = row.id
-  const key = launchPoolKey(token, row.quote, DEPLOYMENT.hook, row.tickSpacing)
-  const quoteIs0 = !row.tokenIsCurrency0
-  const zeroForOne = isBuy ? quoteIs0 : !quoteIs0
+  const key = poolKeyOf(DEPLOYMENT, token, row.quote, row.tickSpacing)
+  // a WETH quote reads, pays and pays out as ETH
+  const ethQuote = paysInEth(DEPLOYMENT, row.quote)
+  const shown = ethQuote ? { ...quote, symbol: 'ETH', isEth: true } : quote
   const inputAsset = isBuy ? row.quote : token
   const inputDecimals = isBuy ? quote.decimals : 18
-  const inputSymbol = isBuy ? quote.symbol : row.symbol
-  const inputIsEth = isBuy && quote.isEth
+  const inputSymbol = isBuy ? shown.symbol : row.symbol
+  const inputIsEth = isBuy && ethQuote
   // who pulls the input: the shield router for a private buy, the swap router otherwise
   const spender = toPrivate ? DEPLOYMENT.shieldRouter : DEPLOYMENT.swapRouter
 
-  const qb = useQuoteBalance(row.quote, address, spender)
+  const qb = useQuoteBalance(ethQuote ? zeroAddress : row.quote, address, spender)
   const tb = useTokenBalance(token, address)
   const tokenAllowance = useQuoteBalance(token, address, DEPLOYMENT.swapRouter)
   const balance = isBuy ? qb.balance : tb.balance
@@ -77,19 +75,15 @@ export function TradePanel({ row, quote }: { row: TokenBase; quote: QuoteInfo })
   } catch {
     parsed = -1n
   }
-  const hookData = hookDataFor(address)
   const q = useQuery({
-    queryKey: ['v4quote', key.currency0, key.currency1, zeroForOne, parsed.toString()],
+    queryKey: ['v4quote', key.currency0, key.currency1, key.hooks, isBuy, parsed.toString()],
     enabled: SWAP_READY && !!client && parsed > 0n && parsed <= MAX_UINT128,
     refetchInterval: 4_000,
     retry: false,
     queryFn: async () => {
-      const { result } = await client!.simulateContract({
-        address: DEPLOYMENT.quoter,
-        abi: v4QuoterAbi,
-        functionName: 'quoteExactInputSingle',
-        args: [{ poolKey: key, zeroForOne, exactAmount: parsed, hookData }],
-      })
+      const { result } = await client!.simulateContract(
+        quoteCall(DEPLOYMENT, { token, quote: row.quote, amountIn: parsed, isBuy, tickSpacing: row.tickSpacing }),
+      )
       return (result as readonly [bigint, bigint])[0]
     },
   })
@@ -97,11 +91,11 @@ export function TradePanel({ row, quote }: { row: TokenBase; quote: QuoteInfo })
   const minOut = quoted !== undefined ? (quoted * (10_000n - BigInt(slippage))) / 10_000n : undefined
   const tooMuch = !!address && parsed > balance
   const needsApproval = !inputIsEth && parsed > 0n && allowance < parsed
-  const fmtIn = (v: bigint) => (isBuy ? fmtQ(v, quote, 6) : `${fmtToken(v)} ${row.symbol}`)
-  const fmtOut = (v: bigint) => (isBuy ? `${fmtToken(v)} ${row.symbol}` : fmtQ(v, quote, 6))
+  const fmtIn = (v: bigint) => (isBuy ? fmtQ(v, shown, 6) : `${fmtToken(v)} ${row.symbol}`)
+  const fmtOut = (v: bigint) => (isBuy ? `${fmtToken(v)} ${row.symbol}` : fmtQ(v, shown, 6))
   const sideTax = isBuy ? tax.buy : tax.sell
-  const quick = isBuy && quote.isEth ? ['0.01', '0.05', '0.1', '0.5'] : ['25', '50', '75', '100']
-  const quickIsPct = !(isBuy && quote.isEth)
+  const quick = inputIsEth ? ['0.01', '0.05', '0.1', '0.5'] : ['25', '50', '75', '100']
+  const quickIsPct = !inputIsEth
 
   if (!SWAP_READY) {
     return (
@@ -218,16 +212,9 @@ export function TradePanel({ row, quote }: { row: TokenBase; quote: QuoteInfo })
           request={() => {
             if (!address || minOut === undefined) return null
             const deadline = deadlineIn()
-            if (toPrivate) {
-              return buyAndShieldCall(DEPLOYMENT, { token, quote: row.quote, amountIn: parsed, amountOutMinimum: minOut, recipient: address, deadline, tickSpacing: row.tickSpacing })
-            }
-            return {
-              address: DEPLOYMENT.swapRouter,
-              abi: swapRouterAbi,
-              functionName: 'swapExactInputSingle',
-              args: [{ poolKey: key, zeroForOne, amountIn: parsed, amountOutMinimum: minOut, recipient: address, deadline, hookData }],
-              value: inputIsEth ? parsed : 0n,
-            }
+            const trade = { token, quote: row.quote, amountIn: parsed, amountOutMinimum: minOut, recipient: address, deadline, tickSpacing: row.tickSpacing }
+            if (toPrivate) return buyAndShieldCall(DEPLOYMENT, { ...trade, poolKey: key, payWithEth: true, weth: DEPLOYMENT.weth })
+            return isBuy ? buyCall(DEPLOYMENT, trade) : sellCall(DEPLOYMENT, trade)
           }}
         />
       )}
