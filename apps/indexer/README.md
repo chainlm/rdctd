@@ -12,6 +12,28 @@ handlers follow the hook's own logs and read the PoolManager log each belongs to
   through `@rdctd/sdk`; without a deployment the config still builds with zero addresses and indexes nothing).
 - `ponder.schema.ts`: tables. `src/index.ts`: event handlers. `src/api/index.ts`: the REST endpoints.
 
+## Launches on Bankr (Base)
+
+On Base the launchpad runs on Bankr's contracts (docs/DECISIONS.md, "Bankr'a geçiş"). The deployment file
+(`contracts/deployments/launchpad/8453.json`) then names `bankrLaunchpadId`, `bankrFactory` and `bankrLedger`, Bankr's
+hook as `hook`, and zero for every key of our own launchpad. `src/bankr.ts` fills the same tables as `src/index.ts`, so
+the API and the site read both alike:
+
+- `BankrFactory:TokenLaunched` arrives for every launch on every Bankr launchpad (the id is not an indexed argument);
+  only ours becomes a token row, with its fees read from the chain at that block through Bankr's SDK. The launch
+  transaction's earlier logs (the mint, the creator's first buy) are replayed from its receipt once the row exists.
+- `BankrToken:Transfer` (every Bankr coin; only ours kept): holders, burns, wraps into Inco's vault.
+- `BankrLedger:SwapFee` (every Bankr swap; only our pools kept): the trade, with amounts from the PoolManager's Swap in
+  the same receipt, and the fee split: Bankr's cut, the holders' share, and the remainder divided into the platform's
+  share at the trading rate, its share of the anti-snipe surplus, and the creator's rest.
+
+Following every Bankr launch and swap is cheap at today's volume (about 3 launches and 28 swaps an hour on Base,
+measured 2026-12-04). Tried end to end on a fork of Base:
+`bash scripts/bankr-fork.sh`, then `pnpm --filter @rdctd/sdk bankr register | configure | fork-deploy`, the indexer
+with `PONDER_CHAIN=base BASE_RPC_URL=http://127.0.0.1:8593 PORT=42071`, and
+`node --experimental-strip-types packages/sdk/scripts/bankr-fork-e2e.mts`: trades, holders, the private supply and
+the platform's fees all equal the chain (the fees to the wei of what Bankr's ledger owes).
+
 ## Environment
 
 | Variable | Default | |

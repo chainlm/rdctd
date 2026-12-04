@@ -11,6 +11,7 @@
     "test": "node --test --experimental-strip-types test/*.test.ts"
   },
   "dependencies": {
+    "@bankr/launch-sdk": "1.0.0",
     "@rdctd/sdk": "workspace:*",
     "hono": "4.13.9",
     "pg": "8.23.0",

@@ -16,7 +16,7 @@
 //   every token address ends in dc7d                   [setVanity 0xdc7d, 4 nibbles]
 //   the creator may split their side into auto-LP and buy-back-and-burn [autoLpBps, buybackBps 0–100%, default 0]
 // Off, as out of scope: referrers, extensions, scheduled starts, takeover. The launchpad is open (no signer).
-import type { Address } from 'viem'
+import { parseAbi, type Address } from 'viem'
 import type { Vanity } from '@bankr/launch-sdk'
 import type { PoolKey } from './pool.ts'
 
@@ -107,3 +107,17 @@ export function bankrPoolKey(coin: Address, quote: Address = BASE_WETH): PoolKey
   const [currency0, currency1] = BigInt(quote) < BigInt(coin) ? [quote, coin] : [coin, quote]
   return { currency0, currency1, fee: BANKR_POOL_FEE, tickSpacing: BANKR_TICK_SPACING, hooks: BANKR_HOOK }
 }
+
+/** The Bankr events the indexer follows: every coin's launch on Bankr's factory (any launchpad: the indexer keeps
+ *  ours), its token's transfers and metadata link, and the fee ledger's record of every swap's fee. */
+export const bankrFactoryEventsAbi = parseAbi([
+  'event TokenLaunched(address indexed token, address indexed launcher, address indexed quote, bytes32 poolId, int24 startTick, string metadataUri, uint64 launchpadId)',
+  'event LaunchResolved(address indexed token, uint256 curveId, address distributor, address vestingEscrow, address vestingRecipient, uint256 devBuyOut)',
+])
+export const bankrTokenEventsAbi = parseAbi([
+  'event Transfer(address indexed from, address indexed to, uint256 value)',
+  'event MetadataUriSet(address indexed by, string newUri)',
+])
+export const bankrLedgerEventsAbi = parseAbi([
+  'event SwapFee(bytes32 indexed poolId, address indexed sender, uint24 feePips, uint256 fee, uint256 bankr, uint256 holders, address indexed referrer, uint256 referral, uint256 remainder)',
+])

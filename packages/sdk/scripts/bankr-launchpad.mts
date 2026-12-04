@@ -7,6 +7,9 @@
 //     show        prints what the launchpad holds now
 //     trial       fork only: one coin on the launchpad, a buy inside the anti-snipe window and one after it, a wrap
 //                 into Inco, and what the platform is owed
+//     fork-deploy fork only: our SwapRouter and ShieldRouter on the fork, and contracts/deployments/launchpad/8453.json
+//                 describing them with BANKR_LAUNCHPAD_ID (for the indexer and the site; `bash scripts/bankr-fork.sh
+//                 stop` removes the file again)
 //
 // Env: BANKR_RPC_URL (default http://127.0.0.1:8593, the fork of scripts/bankr-fork.sh); BANKR_OPERATOR, the
 // launchpad's operator (default: the owner in the root .env, ADMIN_ADDRESS); BANKR_TREASURY, the payee (default: the
@@ -27,6 +30,7 @@ import {
   http,
   maxUint256,
   parseAbi,
+  zeroAddress,
   parseEther,
   type Address,
   type Hex,
@@ -258,10 +262,66 @@ async function trial() {
   console.log(`owed in WETH: platform ${formatEther((await owed(treasury)).claimableQuote)}, creator ${formatEther((await owed(creator.account.address)).claimableQuote)}`)
 }
 
+async function forkDeploy() {
+  if (!isFork) throw new Error('fork-deploy runs on a local fork only: on Base the routers come from the deploy script')
+  const id = padId()
+  const { privateKeyToAccount } = await import('viem/accounts')
+  // anvil's first test key deploys: the routers have no owner, so who deploys them does not matter
+  const deployer = createWalletClient({ chain: base, transport, account: privateKeyToAccount('0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80') })
+  await test.setBalance({ address: deployer.account.address, value: parseEther('10') })
+  const PM: Address = '0x498581fF718922c3f8e6A244956aF099B2652b2b'
+  const WETH: Address = '0x4200000000000000000000000000000000000006'
+  const INCO_FACTORY: Address = '0x6f9a0ECD77C3Dade8Dc14a507cAbABFD746575f8'
+  const art = (c: string) => JSON.parse(readFileSync(`${ROOT}contracts/out/${c}.sol/${c}.json`, 'utf8'))
+  const deploy = async (c: string, args: unknown[]) => {
+    const a = art(c)
+    const hash = await deployer.deployContract({ abi: a.abi, bytecode: a.bytecode.object, args, gas: 8_000_000n })
+    const r = await pub.waitForTransactionReceipt({ hash })
+    if (r.status !== 'success' || !r.contractAddress) throw new Error(`${c} deploy failed`)
+    console.log(`${c} ${r.contractAddress}`)
+    return r.contractAddress
+  }
+  // no tagged hook: hook data goes to Bankr's hook untouched; no sanctions list on a fork
+  const swapRouter = await deploy('SwapRouter', [PM, zeroAddress, WETH])
+  const shieldRouter = await deploy('ShieldRouter', [PM, INCO_FACTORY, zeroAddress, WETH])
+  const addresses = client.provider.addresses as unknown as Record<string, Address>
+  const zero = zeroAddress
+  const json = {
+    chainId: base.id,
+    startBlock: Number(await pub.getBlockNumber()),
+    // ours on Bankr: every key of our own launchpad is zero
+    factory: zero, escrow: zero, tokenDeployer: zero, dividendImpl: zero, dividendDeployer: zero, claimHelper: zero,
+    operationsLib: zero, announcements: zero, launchBuyAdapter: zero, genesis: zero,
+    genesisPoolId: `0x${'00'.repeat(32)}`, priceUpdater: zero,
+    hook: addresses.hook,
+    swapRouter,
+    shieldRouter,
+    incoWrapperFactory: INCO_FACTORY,
+    incoCommonVault: '0x35A38eFec618cD1924CBf4FB84bE187323Fa7E55',
+    sanctionsOracle: zero,
+    poolManager: PM,
+    stateView: '0xA3c0c9b65baD0b08107Aa264b0f3dB444b867A71',
+    quoter: '0x0d5e0F971ED27FBfF6c2837bf31316121532048D',
+    weth: WETH,
+    usdc: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+    admin: operator, treasury, deployer: deployer.account.address,
+    bankrLaunchpadId: Number(id),
+    bankrFactory: addresses.factory,
+    bankrLedger: addresses.ledger,
+    note: 'LOCAL FORK ONLY (packages/sdk/scripts/bankr-launchpad.mts fork-deploy); removed by scripts/bankr-fork.sh stop',
+  }
+  const { writeFileSync } = await import('node:fs')
+  const file = `${ROOT}contracts/deployments/launchpad/8453.json`
+  writeFileSync(file, JSON.stringify(json, null, 2) + '\n')
+  const { execFileSync } = await import('node:child_process')
+  execFileSync('node', [`${ROOT}packages/sdk/scripts/gen.mjs`], { stdio: 'inherit' })
+  console.log(`wrote ${file} (fork only) and regenerated the SDK's deployments`)
+}
+
 const cmd = process.argv[2]
-const commands: Record<string, () => Promise<void>> = { register, configure, show, trial }
+const commands: Record<string, () => Promise<void>> = { register, configure, show, trial, 'fork-deploy': forkDeploy }
 if (!commands[cmd!]) {
-  console.log('usage: bankr-launchpad.mts register | configure | show | trial')
+  console.log('usage: bankr-launchpad.mts register | configure | show | trial | fork-deploy')
   process.exit(1)
 }
 console.log(`${isFork ? 'local fork' : 'Base'} at ${RPC}, operator ${operator}, payee ${treasury}`)

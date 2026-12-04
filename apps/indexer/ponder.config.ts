@@ -2,6 +2,9 @@ import { createConfig, factory } from 'ponder'
 import { fallback, getAbiItem, http, zeroAddress } from 'viem'
 import {
   announcementRegistryAbi,
+  bankrFactoryEventsAbi,
+  bankrLedgerEventsAbi,
+  bankrTokenEventsAbi,
   dividendAbi,
   feeEscrowAbi,
   getLaunchpadDeployment,
@@ -44,12 +47,15 @@ const d = {
   announcements: found?.announcements ?? zeroAddress,
   shieldRouter: found?.shieldRouter ?? zeroAddress,
   incoWrapperFactory: found?.incoWrapperFactory ?? zeroAddress,
+  bankrFactory: found?.bankrFactory ?? zeroAddress,
+  bankrLedger: found?.bankrLedger ?? zeroAddress,
 }
 const startBlock = found?.startBlock ?? 0
 const chain = target
 
 const launched = getAbiItem({ abi: launchFactoryAbi, name: 'Launched' })
 const dividendInitialized = getAbiItem({ abi: launchTokenAbi, name: 'DividendInitialized' })
+const tokenLaunched = getAbiItem({ abi: bankrFactoryEventsAbi, name: 'TokenLaunched' })
 
 export default createConfig({
   database: process.env.DATABASE_URL
@@ -92,5 +98,18 @@ export default createConfig({
     // The confidential layer's wrapper factory, shared with every other project: one log per wrapped ERC-20 on the
     // chain. The handler keeps only wrappers of our launches.
     WrapperFactory: { chain, abi: wrapperFactoryAbi, address: d.incoWrapperFactory, startBlock },
+
+    // Launches on Bankr's contracts (Base; zero addresses elsewhere, src/bankr.ts). Every launch on every Bankr
+    // launchpad, because the launchpad id is not an indexed argument and Ponder cannot filter children by one: the
+    // handlers keep only ours. Measured on 2026-12-04, Bankr saw about 3 launches and 28 swaps an hour on Base, so
+    // following all of them costs little; watch the sync if that grows by orders of magnitude.
+    BankrFactory: { chain, abi: bankrFactoryEventsAbi, address: d.bankrFactory, startBlock },
+    BankrToken: {
+      chain,
+      abi: bankrTokenEventsAbi,
+      address: factory({ address: d.bankrFactory, event: tokenLaunched, parameter: 'token' }),
+      startBlock,
+    },
+    BankrLedger: { chain, abi: bankrLedgerEventsAbi, address: d.bankrLedger, startBlock },
   },
 })

@@ -21,13 +21,18 @@ export interface IndexerDeployment {
   tokenDeployer: Address
   dividendDeployer: Address
   dividendImpl: Address
+  treasury: Address
   startBlock: number
+  /** On Bankr's contracts (Base): our launchpad's id there, Bankr's factory and fee ledger; 0 / 0x0 elsewhere. */
+  bankrLaunchpadId: number
+  bankrFactory: Address
+  bankrLedger: Address
 }
 
 const KEYS = [
   'factory', 'hook', 'escrow', 'poolManager', 'stateView', 'announcements', 'weth', 'genesis', 'swapRouter',
   'launchBuyAdapter', 'claimHelper', 'tokenDeployer', 'dividendDeployer', 'dividendImpl', 'shieldRouter', 'incoWrapperFactory',
-  'incoCommonVault',
+  'incoCommonVault', 'treasury', 'bankrFactory', 'bankrLedger',
 ] as const
 
 const cache = new Map<number, IndexerDeployment>()
@@ -36,7 +41,7 @@ export function deployment(chainId: number): IndexerDeployment {
   const hit = cache.get(chainId)
   if (hit) return hit
   const raw = (getLaunchpadDeployment(chainId) ?? {}) as Record<string, unknown>
-  const out = { startBlock: Number(raw.startBlock ?? 0) } as IndexerDeployment
+  const out = { startBlock: Number(raw.startBlock ?? 0), bankrLaunchpadId: Number(raw.bankrLaunchpadId ?? 0) } as IndexerDeployment
   for (const k of KEYS) out[k] = (typeof raw[k] === 'string' ? (raw[k] as string).toLowerCase() : zeroAddress) as Address
   cache.set(chainId, out)
   return out

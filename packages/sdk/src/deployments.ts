@@ -44,6 +44,12 @@ export interface LaunchpadDeployment {
   deployer: Address
   startBlock: number
   chainId: number
+  /** On a chain where launches run on Bankr's contracts (Base): our launchpad there, Bankr's factory (whose
+   *  TokenLaunched announces every coin) and fee ledger (whose SwapFee prices every trade). Then `hook` is Bankr's hook
+   *  and our own launchpad's keys (`factory`, `escrow`, `genesis`, …) are zero. Absent on our own deployments. */
+  bankrLaunchpadId?: number
+  bankrFactory?: Address
+  bankrLedger?: Address
 }
 
 const ADDRESS_KEYS = [
@@ -83,5 +89,6 @@ export function getLaunchpadDeployment(chainId: number): LaunchpadDeployment | u
     ...(raw as unknown as LaunchpadDeployment),
     startBlock: Number(raw.startBlock),
     chainId: Number(raw.chainId),
+    ...(raw.bankrLaunchpadId !== undefined ? { bankrLaunchpadId: Number(raw.bankrLaunchpadId) } : {}),
   }
 }

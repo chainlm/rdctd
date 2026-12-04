@@ -19,13 +19,13 @@ import { clean, META_KEYS, METADATA_JSON_CAPS, tokenMetadataJson } from './text'
 // row from the Initialize log in its receipt, Trade writes the trade row from the Swap log in its receipt and books
 // every statistic, BurnTaxCredited corrects the trade's token amount.
 
-const DEAD = '0x000000000000000000000000000000000000dead'
+export const DEAD = '0x000000000000000000000000000000000000dead'
 const WAD = 10n ** 18n
 const CANDLE_INTERVALS = [60, 300, 900, 3600, 14_400, 86_400] as const
 const STAT_INTERVALS = [3_600, 86_400] as const
 
-const lc = (a: string) => a.toLowerCase() as Address
-const dep = (context: Context) => deployment(context.chain.id)
+export const lc = (a: string) => a.toLowerCase() as Address
+export const dep = (context: Context) => deployment(context.chain.id)
 const jsonOf = (v: unknown) => JSON.stringify(v, (_, x) => (typeof x === 'bigint' ? x.toString() : x))
 
 // ---------------------------------------------------------------------------
@@ -34,7 +34,7 @@ const jsonOf = (v: unknown) => JSON.stringify(v, (_, x) => (typeof x === 'bigint
 
 /** The pricing reader for handlers: launches from the index, decimals from the quote table (or the chain), pool
  *  prices read at the block being indexed. */
-function priceReader(context: Context, at: bigint): PriceReader {
+export function priceReader(context: Context, at: bigint): PriceReader {
   const d = dep(context)
   return {
     weth: d.weth,
@@ -64,17 +64,17 @@ function priceReader(context: Context, at: bigint): PriceReader {
 }
 
 /** The logs of a transaction, in order (cached by Ponder: one RPC request per transaction, ever). */
-async function receiptLogs(context: Context, hash: Hex): Promise<ReceiptLog[]> {
+export async function receiptLogs(context: Context, hash: Hex): Promise<ReceiptLog[]> {
   const receipt = await context.client.getTransactionReceipt({ hash })
   return receipt.logs.map((l) => ({ address: l.address, topics: l.topics, data: l.data, logIndex: Number(l.logIndex) }))
 }
 
 /** `amount` of `quote` in ETH wei, by the quote's price source (src/quotes.ts); 0 for an asset with none. */
-async function toEth(context: Context, at: bigint | number, quote: Address, amount: bigint) {
+export async function toEth(context: Context, at: bigint | number, quote: Address, amount: bigint) {
   return toEthWei(context.chain.id, priceReader(context, BigInt(at)), quote, amount)
 }
 
-async function quoteMeta(context: Context, quote: Address) {
+export async function quoteMeta(context: Context, quote: Address) {
   if (lc(quote) === zeroAddress) return { symbol: 'ETH', decimals: 18 }
   const row = await context.db.find(schema.quoteAsset, { id: quote })
   // any ERC-20's own symbol(): untrusted text (src/text.ts)
@@ -84,14 +84,14 @@ async function quoteMeta(context: Context, quote: Address) {
   return { symbol, decimals: Number(decimals) }
 }
 
-const PROTOCOL_ZERO = {
+export const PROTOCOL_ZERO = {
   tokenCount: 0, tradeCount: 0, traderCount: 0, volumeWei: 0n, feesWei: 0n, protocolFeesWei: 0n, creatorFeesWei: 0n,
   dividendFeesWei: 0n, integratorFeesWei: 0n, antiSnipeFeesWei: 0n, dividendsPaidWei: 0n, claimedWei: 0n,
   launchFeesWei: 0n, burnedTokens: 0n,
 }
 type ProtocolRow = typeof PROTOCOL_ZERO
 
-async function addProtocol(context: Context, v: Partial<ProtocolRow>) {
+export async function addProtocol(context: Context, v: Partial<ProtocolRow>) {
   await context.db
     .insert(schema.protocol)
     .values({ id: 'global', ...PROTOCOL_ZERO, ...v })
@@ -110,7 +110,7 @@ const STAT_INT = ['trades', 'buys', 'sells', 'traders', 'newTraders', 'launched'
 type StatDelta = Partial<Record<(typeof STAT_BIG)[number], bigint> & Record<(typeof STAT_INT)[number], number>>
 
 /** Adds `v` to the hourly and daily buckets holding `ts`. */
-async function bump(context: Context, ts: number, v: StatDelta) {
+export async function bump(context: Context, ts: number, v: StatDelta) {
   for (const interval of STAT_INTERVALS) {
     const bucket = ts - (ts % interval)
     const init = { interval, bucket } as Record<string, number | bigint>
@@ -129,7 +129,7 @@ async function bump(context: Context, ts: number, v: StatDelta) {
 }
 
 /** Distinct-trader counts per bucket, first trade ever, lifetime volume. */
-async function recordTrader(context: Context, account: Address, ts: number, volume: bigint) {
+export async function recordTrader(context: Context, account: Address, ts: number, volume: bigint) {
   const known = await context.db.find(schema.trader, { id: account })
   if (known) {
     await context.db.update(schema.trader, { id: account }).set((r) => ({ volumeWei: r.volumeWei + volume, trades: r.trades + 1 }))
@@ -153,7 +153,7 @@ async function recordTrader(context: Context, account: Address, ts: number, volu
 }
 
 /** Books a trade into the wallet's position (weighted-average cost, see the schema). */
-async function recordPosition(context: Context, token: Address, account: Address, isBuy: boolean, quoteAmount: bigint, tokenAmount: bigint, ts: number) {
+export async function recordPosition(context: Context, token: Address, account: Address, isBuy: boolean, quoteAmount: bigint, tokenAmount: bigint, ts: number) {
   if (await isExcluded(context, account)) return
   const p = await context.db.find(schema.position, { token, account })
   if (!p) {
@@ -219,7 +219,7 @@ async function burnIntoPosition(context: Context, token: Address, account: Addre
 }
 
 /** `before` is the price just before this trade: a bucket's first trade opens there, so candles show the move. */
-async function upsertCandle(context: Context, token: Address, ts: number, before: bigint, price: bigint, volume: bigint, volumeEth: bigint) {
+export async function upsertCandle(context: Context, token: Address, ts: number, before: bigint, price: bigint, volume: bigint, volumeEth: bigint) {
   const hi = price > before ? price : before
   const lo = price < before ? price : before
   for (const interval of CANDLE_INTERVALS) {
@@ -239,7 +239,7 @@ async function upsertCandle(context: Context, token: Address, ts: number, before
 }
 
 /** Protocol contracts and sinks: never holders, never positions. */
-async function isExcluded(context: Context, account: Address) {
+export async function isExcluded(context: Context, account: Address) {
   const a = lc(account)
   if (a === zeroAddress || a === DEAD) return true
   const d = dep(context)
@@ -249,7 +249,7 @@ async function isExcluded(context: Context, account: Address) {
   return !!(await context.db.find(schema.protocolAccount, { id: account }))
 }
 
-const mcapOf = (price: bigint, supply: bigint, burned: bigint) => (price * (supply - burned)) / WAD
+export const mcapOf = (price: bigint, supply: bigint, burned: bigint) => (price * (supply - burned)) / WAD
 
 // ---------------------------------------------------------------------------
 // Factory settings and quotes
@@ -599,10 +599,19 @@ ponder.on('LaunchToken:DividendInitialized', async ({ event, context }) => {
 // ---------------------------------------------------------------------------
 
 ponder.on('LaunchToken:Transfer', async ({ event, context }) => {
+  await applyTransfer(context, event, event.log.address, await context.db.find(schema.token, { id: event.log.address }))
+})
+
+/** A transfer of one of our tokens: holder balances and count, burns, and wraps into or out of the confidential
+ *  vault. `t` null (a transfer before the token row exists): holder balances only. */
+export async function applyTransfer(
+  context: Context,
+  event: TransferEvent & { log: { logIndex: number; address: Address } },
+  token: Address,
+  t: { id: Address } | null | undefined,
+) {
   const { from, to, value: amount } = event.args
-  const token = event.log.address
   const ts = Number(event.block.timestamp)
-  const t = await context.db.find(schema.token, { id: token })
   let delta = 0
   for (const [account, change] of [[from, -amount], [to, amount]] as const) {
     if (lc(account) === zeroAddress) continue
@@ -628,20 +637,20 @@ ponder.on('LaunchToken:Transfer', async ({ event, context }) => {
     marketCapWei: mcapOf(r.priceWei, r.supply, r.burned + burn),
   }))
   if (burn) await addProtocol(context, { burnedTokens: burn })
-})
+}
 
 // ---------------------------------------------------------------------------
 // The confidential layer: wraps and unwraps are transfers into and out of the common vault
 // ---------------------------------------------------------------------------
 
-type TransferEvent = {
+export type TransferEvent = {
   args: { from: Address; to: Address; value: bigint }
   block: { timestamp: bigint; number: bigint }
   transaction: { hash: Hex }
   log: { logIndex: number }
 }
 
-async function recordShield(context: Context, event: TransferEvent, token: Address) {
+export async function recordShield(context: Context, event: TransferEvent, token: Address) {
   const d = dep(context)
   const vault = d.incoCommonVault
   if (vault === zeroAddress) return
@@ -703,10 +712,10 @@ ponder.on('WrapperFactory:WrapperCreated', async ({ event, context }) => {
 // Swaps
 // ---------------------------------------------------------------------------
 
-const abs = (x: bigint) => (x < 0n ? -x : x)
+export const abs = (x: bigint) => (x < 0n ? -x : x)
 
 /** The pool's latest trade, when it belongs to this transaction. */
-async function currentTrade(context: Context, poolId: Hex, tx: Hex) {
+export async function currentTrade(context: Context, poolId: Hex, tx: Hex) {
   const p = await context.db.find(schema.pool, { id: poolId })
   if (!p?.lastTradeId) return null
   const tr = await context.db.find(schema.trade, { id: p.lastTradeId })

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { encodeAbiParameters, encodeEventTopics, getAbiItem, pad, type Address, type Hex } from 'viem'
 import { poolManagerAbi, shieldRouterAbi } from '@rdctd/sdk'
-import { findInitialize, findSwap, traderOf, type ReceiptLog } from '../src/receipt.ts'
+import { findInitialize, findSwap, traderOf, type ReceiptLog, findSwapNear } from '../src/receipt.ts'
 
 const a = (n: number) => `0x${n.toString(16).padStart(40, '0')}` as Address
 const PM = a(0xaa)
@@ -110,4 +110,12 @@ test('traderOf: a buy through a forwarder belongs to whoever the forwarder sends
   assert.equal(traderOf(logs, { ...q(true, 1), forwarders: [ADAPTER] }), ALICE)
   assert.equal(traderOf(logs, q(true, 1)), ADAPTER) // not told about the forwarder
   assert.equal(traderOf(logs.slice(0, 3), { ...q(true, 1), forwarders: [ADAPTER] }), ADAPTER) // it kept the tokens
+})
+
+test('findSwapNear: the Swap before the log, else the first one after it (Bankr\'s ledger logs from either side)', () => {
+  const logs = [swap(2, OTHER_POOL, ROUTER, -1n, 1n), swap(5, POOL, ROUTER, -5n, 9n), swap(9, POOL, ROUTER, 7n, -3n)]
+  assert.equal(findSwapNear(logs, PM, POOL, 6)?.logIndex, 5, 'the last one before')
+  assert.equal(findSwapNear(logs, PM, POOL, 3)?.logIndex, 5, 'none before: the first after')
+  assert.equal(findSwapNear(logs, PM, POOL, 1)?.amount0, -5n)
+  assert.equal(findSwapNear([swap(2, OTHER_POOL, ROUTER, -1n, 1n)], PM, POOL, 1), null)
 })

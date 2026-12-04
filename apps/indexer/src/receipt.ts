@@ -145,3 +145,18 @@ export function traderOf(logs: readonly ReceiptLog[], q: TraderQuery): Address {
   }
   return q.fallback.toLowerCase() as Address
 }
+
+/** The Swap of `poolId` that a log at `logIndex` belongs to when the log may come from either side of it (Bankr's fee
+ *  ledger records a swap's fee from the hook, before or after the PoolManager's Swap): the last Swap before the log,
+ *  else the first one after it. */
+export function findSwapNear(logs: readonly ReceiptLog[], poolManager: Address, poolId: Hex, logIndex: number): PoolSwap | null {
+  const before = findSwap(logs, poolManager, poolId, logIndex)
+  if (before) return before
+  let after: ReceiptLog | null = null
+  for (const log of logs) {
+    if (log.logIndex <= logIndex) continue
+    if (!same(log.address, poolManager) || log.topics[0] !== SWAP || !same(log.topics[1] ?? '', poolId)) continue
+    if (!after || log.logIndex < after.logIndex) after = log
+  }
+  return after ? findSwap(logs, poolManager, poolId, after.logIndex + 1) : null
+}
